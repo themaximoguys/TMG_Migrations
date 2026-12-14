@@ -73,7 +73,7 @@ jobs:
             echo "::error::only environments/.env.example may be committed"; git ls-files environments; exit 1
           fi
       - name: Whitespace errors
-        run: git diff --check $(git hash-object -t tree /dev/null) HEAD
+        run: git diff --check "$(git hash-object -t tree /dev/null)" HEAD
 
   workflows:
     name: lint workflows

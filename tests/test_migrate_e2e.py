@@ -98,5 +98,50 @@ class NotBootstrapped(E2E.__bases__[0]):
         self.assertEqual(migrate.main(["bootstrap", "--env", "dev", "--apply"]), 2)
 
 
+class PipelineFlow(E2E):
+    """deploy-dev then promote, as the workflows run it: gate -> apply -> record, per environment."""
+    def setUp(self):
+        super().setUp()
+        import shutil, subprocess, tempfile
+        import ledger
+        self.ledger = ledger
+        self.repo = Path(tempfile.mkdtemp())
+        shutil.copytree(migrate.MIGRATIONS / MID, self.repo / "migrations" / MID)
+        for a in (["init", "-q", "-b", "main"], ["config", "user.email", "t@example.com"], ["config", "user.name", "t"],
+                  ["config", "tag.gpgSign", "false"], ["add", "-A"], ["commit", "-q", "-m", "init"]):
+            subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True)
+        self.saved = (ledger.REPO, migrate.MIGRATIONS)
+        ledger.REPO, migrate.MIGRATIONS = self.repo, self.repo / "migrations"
+        self.cleanup = lambda: shutil.rmtree(self.repo)
+
+    def tearDown(self):
+        self.ledger.REPO, migrate.MIGRATIONS = self.saved
+        self.cleanup()
+        super().tearDown()
+
+    def step(self, env):
+        g = self.ledger.gate(MID, env)
+        if g["decision"] != "apply":
+            return g["decision"]
+        self.assertEqual(migrate.run(MID, env, apply=True), 0)
+        self.ledger.record(MID, env)
+        return "applied"
+
+    def test_dev_test_prod(self):
+        self.assertEqual(self.ledger.gate(MID, "test")["decision"], "block")
+        self.assertEqual(self.step("dev"), "applied")
+        self.assertEqual(self.step("dev"), "skip", "re-running deploy-dev must not re-apply")
+        self.assertEqual(self.step("test"), "applied")
+        self.assertEqual(self.step("prod"), "applied")
+        self.assertEqual({r["migration"]: (r["dev"], r["test"], r["prod"]) for r in self.ledger.status()},
+                         {MID: ("current", "current", "current")})
+
+    def test_failed_apply_is_not_recorded(self):
+        os.environ["MAXIMO_PROTECTED"] = "true"           # makes the apply fail
+        self.assertEqual(migrate.run(MID, "dev", apply=True), 1)
+        self.assertIsNone(self.ledger.record_of(MID, "dev"))
+        self.assertEqual(self.ledger.gate(MID, "test")["decision"], "block")
+
+
 if __name__ == "__main__":
     unittest.main()

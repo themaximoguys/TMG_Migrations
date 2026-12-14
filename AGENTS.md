@@ -26,6 +26,9 @@ continuing. Repeat any `validate` / `preflight` warnings to the user in plain wo
 1. New environment: `migrate.py bootstrap --env X` (dry run) → approval → `--apply --yes` → `preflight`.
 2. New migration: copy `migrations/_TEMPLATE`, fill it, `migrate.py validate` (fix errors, explain warnings).
 3. `migrate.py plan ID --env dev` → show the user the result → apply only on approval.
+4. Beyond DEV, use the **promote** workflow, never a local apply: it enforces the ledger gate,
+   reviewer approval and records `applied/<env>/<ID>`. `migrate.py status` / `gate` are safe to run.
+   Never create, move or delete `applied/*` tags by hand.
 
 ## Validation handoff
 `python3 -m unittest discover -s tests` · `python3 tools/migrate.py validate` · `python3 -m maxdev lint` ·

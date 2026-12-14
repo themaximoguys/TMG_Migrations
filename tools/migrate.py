@@ -9,6 +9,12 @@
     python3 tools/migrate.py bootstrap --env dev [--apply --yes]
                                                          once per environment: make the REST API able to
                                                          read/write every area (auth apps, TMG structures)
+  ledger (offline, git tags applied/<env>/<ID> — see tools/ledger.py):
+    python3 tools/migrate.py status                      which version of each migration is on dev/test/prod
+    python3 tools/migrate.py gate ID --env test          apply | skip | block (promotion order, immutability)
+    python3 tools/migrate.py record ID --env test        tag a successful apply (CI pushes the tag)
+    python3 tools/migrate.py changed --base SHA [--env dev]   migrations whose inputs changed
+    python3 tools/migrate.py fingerprint ID
 
 Every Maximo call goes through the vendored maxdev engine, i.e. Maximo's REST API
 (/maximo/api/os/...). No database access. Order inside a migration is fixed:
@@ -369,7 +375,16 @@ def main(argv=None) -> int:
     x = sub.add_parser("preflight"); x.add_argument("ids", nargs="*"); x.add_argument("--env", required=True, choices=sorted(ENVS))
     x = sub.add_parser("bootstrap"); x.add_argument("--env", required=True, choices=sorted(ENVS))
     x.add_argument("--apply", action="store_true"); x.add_argument("--yes", action="store_true")
+    sub.add_parser("status")
+    for name in ("gate", "record"):
+        x = sub.add_parser(name); x.add_argument("id"); x.add_argument("--env", required=True, choices=sorted(ENVS))
+    x = sub.add_parser("changed"); x.add_argument("--base", required=True); x.add_argument("--head", default="HEAD")
+    x.add_argument("--env", choices=sorted(ENVS), help="only migrations that target this environment")
+    x = sub.add_parser("fingerprint"); x.add_argument("id")
     a = ap.parse_args(argv)
+
+    if a.cmd in ("status", "gate", "record", "changed", "fingerprint"):
+        return _ledger_cmd(a)
 
     if a.cmd == "list":
         for mid in all_ids():
@@ -417,6 +432,31 @@ def main(argv=None) -> int:
         print("apply writes to Maximo: pass --yes (CI passes it only after GitHub Environment approval)")
         return 2
     return run(a.id, a.env, apply=True)
+
+
+def _ledger_cmd(a) -> int:
+    import ledger
+    if a.cmd == "fingerprint":
+        print(ledger.fingerprint(a.id)); return 0
+    if a.cmd == "status":
+        print(f"{'migration':<28}" + "".join(f"{e:<10}" for e in ledger.ORDER))
+        for r in ledger.status():
+            print(f"{r['migration']:<28}" + "".join(f"{r[e]:<10}" for e in ledger.ORDER))
+        return 0
+    if a.cmd == "changed":
+        ids = ledger.changed(a.base, a.head)
+        if a.env:
+            ids = [i for i in ids if a.env in (load(i).get("targets") or [])]
+        print(" ".join(ids)); return 0
+    if a.cmd == "record":
+        print(ledger.record(a.id, a.env)); return 0
+    g = ledger.gate(a.id, a.env)
+    print(f"{g['decision'].upper()}: {a.id} -> {a.env}: {g['reason']}  (fingerprint {g['fingerprint'][:12]})")
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a", encoding="utf-8") as fh:
+            fh.write(f"decision={g['decision']}\nfingerprint={g['fingerprint']}\n")
+    return 1 if g["decision"] == "block" else 0
 
 
 if __name__ == "__main__":

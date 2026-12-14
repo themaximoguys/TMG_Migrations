@@ -24,7 +24,8 @@ Every Maximo call goes through Maximo's REST API (`/maximo/api/os/...`) via the 
                                               │
                          review + merge ◄─────┘
                                               │
-              Phase 2: deploy-dev ──► promote test ──► promote prod   (approval-gated)
+              deploy-dev (on merge) ──► promote test ──► promote prod (release tag)
+                     each: gate (ledger) → plan → approval → apply → record tag
 ```
 
 | Step | What runs | Touches Maximo? |
@@ -32,7 +33,17 @@ Every Maximo call goes through Maximo's REST API (`/maximo/api/os/...`) via the 
 | `ci.yml` | unit + end-to-end tests (fake Maximo API), migration validation, script lint, YAML/JSON parse, workflow lint, secret scan | No |
 | `bootstrap.yml` | manual, per environment: read-only doctor + dry run; writes only if ticked **and** the environment's reviewers approve | Gated writes |
 | `plan.yml` | `ping`, config `diff`, deploy / DM upload / data load **dry runs** against DEV, PR comment + report artifact | Read-only (forced `MAXIMO_PROTECTED=true`) |
-| Phase 2–3 | apply to DEV on merge, gated promotion to TEST/PROD, nightly drift, DM packaging, releases | See [docs/ROADMAP.md](docs/ROADMAP.md) |
+| `deploy-dev.yml` | on merge to `main`: every migration whose inputs changed → gate, plan, apply, tag `applied/dev/<ID>` | DEV writes |
+| `promote.yml` | manual (migration, target): gate → read-only plan → **reviewer approval** → apply → tag `applied/<env>/<ID>`. PROD only from a `v…` release tag | Gated writes |
+| Phase 3 | nightly drift, DM packaging, release notes, notifications | See [docs/ROADMAP.md](docs/ROADMAP.md) |
+
+### Ledger
+
+Every successful apply is recorded as an annotated git tag `applied/<env>/<ID>` holding a
+**fingerprint** (sha256 of the spec, data, DM zips and every config file it deploys). The gate
+refuses to promote anything the previous environment did not get byte-for-byte, refuses to change
+a migration already on TEST/PROD (R-08), and skips what is already applied.
+`python3 tools/migrate.py status` shows which version is where.
 
 ## Layout
 
@@ -44,11 +55,12 @@ migrations/
     data/locations.csv            data rows (CSV or JSON), keyed upsert
 src/                              Maximo artifacts, one file per record (same layers as TMG_Max_Dev)
 maxdev/                           vendored engine (maxdev/ENGINE_VERSION; refresh with tools/sync_engine.sh)
-tools/migrate.py                  list | validate | preflight | bootstrap | plan | apply
+tools/migrate.py                  list | validate | preflight | bootstrap | plan | apply | status | gate | record | changed
 tools/setup.sh                    developer bootstrap for a fresh clone
 docs/RULES.md                     development and migration rules (R-01…R-24)
 tests/                            offline + end-to-end tests
-.github/workflows/                ci.yml, plan.yml, bootstrap.yml
+tools/ledger.py                   fingerprints, applied/<env>/<ID> tags, promotion gate
+.github/workflows/                ci.yml, plan.yml, bootstrap.yml, deploy-dev.yml, promote.yml
 docs/                             CI setup, writing migrations, roadmap
 ```
 
