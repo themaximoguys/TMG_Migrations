@@ -1,0 +1,11 @@
+{
+  "domainid": "TMGMIGSTATUS",
+  "description": "TMG example: migration status values",
+  "domaintype": "ALN",
+  "maxtype": "UPPER",
+  "length": 10,
+  "alndomain": [
+    {"value": "NEW", "description": "New"},
+    {"value": "DONE", "description": "Done"}
+  ]
+}

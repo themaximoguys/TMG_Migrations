@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "tmg-maximo-dev": {
+      "command": "python3",
+      "args": ["-m", "maxdev.mcp_server"]
+    }
+  }
+}

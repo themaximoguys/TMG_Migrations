@@ -1,0 +1,26 @@
+name: Migration request
+description: Request a configuration, data or Migration Manager migration
+labels: [migration]
+body:
+  - type: input
+    id: ticket
+    attributes: {label: Ticket, description: Client ticket id}
+    validations: {required: true}
+  - type: checkboxes
+    id: kind
+    attributes:
+      label: What moves
+      options:
+        - label: Configuration
+        - label: Data
+        - label: Migration Manager package
+  - type: dropdown
+    id: targets
+    attributes:
+      label: Furthest target
+      options: [dev, test, prod]
+    validations: {required: true}
+  - type: textarea
+    id: scope
+    attributes: {label: Scope, description: "Objects, records, row counts, deadlines"}
+    validations: {required: true}

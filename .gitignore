@@ -1,0 +1,13 @@
+# secrets — CI uses GitHub Environment secrets; local runs use environments/.env.<name>
+environments/.env.*
+!environments/.env.example
+*.pem
+*.key
+.env
+# engine state: backups, receipts, plan/apply reports (CI uploads them as artifacts)
+.maxdev/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+.idea/

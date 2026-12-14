@@ -1,0 +1,127 @@
+# Read-only dry run against DEV for every migration a pull request touches.
+# Writes are impossible here: MAXIMO_PROTECTED is forced to "true" and no command gets --apply.
+# Uses pull_request (not pull_request_target), so pull requests from forks never receive secrets.
+name: plan
+
+on:
+  pull_request:
+    paths:
+      - "migrations/**"
+      - "src/**"
+  workflow_dispatch:
+    inputs:
+      migration:
+        description: "Migration id (e.g. MIG-0001-EXAMPLE); empty = all"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: plan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: dev-readonly
+    env:
+      MAXIMO_BASE_URL: ${{ secrets.MAXIMO_BASE_URL }}
+      MAXIMO_API_KEY: ${{ secrets.MAXIMO_API_KEY }}
+      MAXIMO_VERIFY_TLS: ${{ vars.MAXIMO_VERIFY_TLS || 'true' }}
+      MAXIMO_PROTECTED: "true"
+      MAXDEV_LICENSE: ${{ secrets.MAXDEV_LICENSE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+
+      - name: Pick migrations
+        id: pick
+        env:
+          INPUT_MIGRATION: ${{ inputs.migration }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$INPUT_MIGRATION" ]; then
+            ids="$INPUT_MIGRATION"
+          elif [ -n "$BASE_SHA" ]; then
+            ids=$(git diff --name-only "$BASE_SHA"...HEAD -- migrations \
+                  | awk -F/ 'NF>2 && $2 !~ /^_/ {print $2}' | sort -u | tr '\n' ' ')
+            # a change under src/ can affect any migration that deploys it: plan them all
+            if [ -z "$ids" ] && git diff --name-only "$BASE_SHA"...HEAD -- src | grep -q .; then
+              ids=$(python tools/migrate.py list | awk '{print $1}' | tr '\n' ' ')
+            fi
+          else
+            ids=$(python tools/migrate.py list | awk '{print $1}' | tr '\n' ' ')
+          fi
+          for id in $ids; do
+            [[ "$id" =~ ^MIG-[0-9]{4}(-[A-Z0-9-]+)?$ ]] || { echo "::error::bad migration id $id"; exit 1; }
+          done
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
+          echo "Migrations to plan: ${ids:-none}"
+
+      - name: Check DEV connection settings
+        id: creds
+        run: |
+          if [ -z "$MAXIMO_BASE_URL" ] || [ -z "$MAXIMO_API_KEY" ] || [ -z "$MAXDEV_LICENSE" ]; then
+            echo "::warning::dev-readonly environment secrets not set (MAXIMO_BASE_URL, MAXIMO_API_KEY, MAXDEV_LICENSE) — tenant dry run skipped"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Dry run against DEV
+        id: run
+        if: steps.pick.outputs.ids != '' && steps.creds.outputs.ok == 'true'
+        env:
+          IDS: ${{ steps.pick.outputs.ids }}
+        run: |
+          rc=0
+          : > plan.md
+          for id in $IDS; do
+            echo "### $id" >> plan.md
+            echo '```' >> plan.md
+            python tools/migrate.py plan "$id" --env dev 2>&1 | tee -a plan.md || rc=1
+            echo '```' >> plan.md
+          done
+          exit $rc
+
+      - name: Upload plan reports
+        if: always() && steps.run.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-reports
+          path: |
+            plan.md
+            .maxdev/reports/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Comment plan on the pull request
+        if: always() && github.event_name == 'pull_request' && steps.run.outcome != 'skipped'
+        uses: actions/github-script@v7
+        env:
+          OUTCOME: ${{ steps.run.outcome }}
+        with:
+          script: |
+            const fs = require('fs');
+            let body = fs.existsSync('plan.md') ? fs.readFileSync('plan.md', 'utf8') : '(no output)';
+            if (body.length > 60000) body = body.slice(0, 60000) + '\n…truncated — see the plan-reports artifact';
+            const marker = '<!-- tmg-migration-plan -->';
+            const icon = process.env.OUTCOME === 'success' ? '✅' : '❌';
+            const text = `${marker}\n## ${icon} Migration dry run against DEV (read-only)\n\n${body}`;
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const old = comments.find(c => c.body && c.body.startsWith(marker));
+            if (old) await github.rest.issues.updateComment({ owner, repo, comment_id: old.id, body: text });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body: text });

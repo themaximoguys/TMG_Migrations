@@ -1,0 +1,58 @@
+{
+  "authapp": "DESIGNER",
+  "configurable": true,
+  "description": "TMG REST transport: Signature options (cloned from DMSIGOPTION)",
+  "intobjectname": "TMGMXAPISIGOPTION",
+  "maxintobjdetail": [
+    {
+      "deleteoncreate": true,
+      "excludebydefault": false,
+      "excludeparentkey": true,
+      "hierarchypath": "SIGOPTION",
+      "invokeexecute": false,
+      "objectname": "SIGOPTION",
+      "objectorder": 1,
+      "processorder": 1,
+      "propagateevent": false,
+      "relationjoinrequired": false,
+      "skipdeleteonreplace": false,
+      "skipkeyupdate": false
+    },
+    {
+      "deleteoncreate": true,
+      "excludebydefault": false,
+      "excludeparentkey": true,
+      "hierarchypath": "SIGOPTION/L_SIGOPTION",
+      "invokeexecute": false,
+      "objectname": "L_SIGOPTION",
+      "objectorder": 1,
+      "parentobjname": "SIGOPTION",
+      "processorder": 2,
+      "propagateevent": false,
+      "relation": "LANGTABLE",
+      "relationcardinality": "UNDEFINED",
+      "relationjoinrequired": false,
+      "skipdeleteonreplace": false,
+      "skipkeyupdate": false
+    },
+    {
+      "deleteoncreate": true,
+      "excludebydefault": false,
+      "excludeparentkey": true,
+      "hierarchypath": "SIGOPTION/LONGDESCRIPTION",
+      "invokeexecute": false,
+      "objectname": "LONGDESCRIPTION",
+      "objectorder": 2,
+      "parentobjname": "SIGOPTION",
+      "processorder": 3,
+      "propagateevent": false,
+      "relation": "LONGDESC",
+      "relationcardinality": "UNDEFINED",
+      "relationjoinrequired": false,
+      "skipdeleteonreplace": false,
+      "skipkeyupdate": false
+    }
+  ],
+  "queryonly": false,
+  "usewith": "INTEGRATION"
+}

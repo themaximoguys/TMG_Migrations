@@ -1,0 +1,5 @@
+# Every change needs a TMG reviewer; workflows and the engine need a maintainer.
+*                       @themaximoguys/maximo-devs
+/.github/               @themaximoguys/maintainers
+/maxdev/                @themaximoguys/maintainers
+/tools/                 @themaximoguys/maintainers

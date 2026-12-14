@@ -1,0 +1,95 @@
+# Once per environment: make Maximo's REST API able to read/write every area migrations use.
+# Same steps as TMG_Max_Dev src/00_predeployment: auth apps on IBM MX* structures, TMG* clones
+# where IBM ships no REST-usable structure, TMG_EXPORT_PRES script, then doctor.
+#
+#   check  — always: read-only doctor + bootstrap dry run   (environment <target>-readonly)
+#   apply  — only if "apply" is ticked, after reviewers approve the <target> environment
+name: bootstrap
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Environment to bootstrap
+        type: choice
+        options: [dev, test, prod]
+        required: true
+      apply:
+        description: Write to Maximo (needs environment approval)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bootstrap-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.target }}-readonly
+    env:
+      MAXIMO_BASE_URL: ${{ secrets.MAXIMO_BASE_URL }}
+      MAXIMO_API_KEY: ${{ secrets.MAXIMO_API_KEY }}
+      MAXIMO_VERIFY_TLS: ${{ vars.MAXIMO_VERIFY_TLS || 'true' }}
+      MAXIMO_PROTECTED: "true"
+      MAXDEV_LICENSE: ${{ secrets.MAXDEV_LICENSE }}
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Bootstrap dry run + doctor (read-only)
+        run: python tools/migrate.py bootstrap --env "$TARGET" | tee bootstrap-check.txt
+      - name: Readiness of every migration that targets this environment
+        run: python tools/migrate.py preflight --env "$TARGET" | tee -a bootstrap-check.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bootstrap-check-${{ inputs.target }}
+          path: |
+            bootstrap-check.txt
+            .maxdev/reports/
+          if-no-files-found: ignore
+
+  apply:
+    needs: check
+    if: inputs.apply
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.target }}
+    env:
+      MAXIMO_BASE_URL: ${{ secrets.MAXIMO_BASE_URL }}
+      MAXIMO_API_KEY: ${{ secrets.MAXIMO_API_KEY }}
+      MAXIMO_VERIFY_TLS: ${{ vars.MAXIMO_VERIFY_TLS || 'true' }}
+      MAXIMO_PROTECTED: "false"
+      MAXDEV_LICENSE: ${{ secrets.MAXDEV_LICENSE }}
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Bootstrap (writes)
+        run: python tools/migrate.py bootstrap --env "$TARGET" --apply --yes | tee bootstrap-apply.txt
+      - name: Readiness after bootstrap
+        run: python tools/migrate.py preflight --env "$TARGET" | tee -a bootstrap-apply.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bootstrap-apply-${{ inputs.target }}
+          path: |
+            bootstrap-apply.txt
+            .maxdev/
+          if-no-files-found: ignore
+          retention-days: 90

@@ -1,0 +1,22 @@
+id: MIG-0000-SHORT-NAME          # must equal the folder name
+title: One line — what moves and why
+ticket: ""                       # Jira/ADO/ServiceNow id
+owner: your-github-handle
+targets: [dev, test, prod]       # environments this migration may be promoted to, in order
+
+config:                          # maxdev manifest items (see `python3 -m maxdev ls`)
+  # - domain: TMGPRIORITY
+  # - object: WORKORDER
+  # - autoscript: [WORKORDER.SAVE]
+  # - path: src/07-app-designer/WOTRACK.xml
+
+dm: []                           # - zip: ./packages/MYPKG.zip
+
+data: []                         # - os: MXAPIASSET
+                                 #   file: ./data/assets.csv
+                                 #   key: [assetnum, siteid]
+
+manual: []                       # steps no API can do — printed on every plan/apply
+
+rollback: >                      # required: how to undo it on each target
+  ...

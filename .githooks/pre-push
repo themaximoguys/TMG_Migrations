@@ -1,0 +1,8 @@
+#!/bin/sh
+# Same offline gate as CI. Enable once: git config core.hooksPath .githooks
+set -e
+cd "$(git rev-parse --show-toplevel)"
+PY=${PYTHON:-python3}
+"$PY" -m unittest discover -s tests -q
+"$PY" tools/migrate.py validate
+"$PY" -m maxdev lint

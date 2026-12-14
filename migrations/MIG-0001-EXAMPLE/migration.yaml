@@ -1,0 +1,28 @@
+# Example migration — copy migrations/_TEMPLATE to start a real one.
+id: MIG-0001-EXAMPLE
+title: Example — add TMGMIGSTATUS domain and load two storeroom locations
+ticket: EXAMPLE-1
+owner: themaximoguys
+targets: [dev, test, prod]
+
+# 1) Configuration: same item syntax as a maxdev manifest. Deployed by layer, read back, compared.
+config:
+  - domain: TMGMIGSTATUS
+
+# 2) Migration Manager packages (optional): zips built with `maxdev dm download`.
+dm: []
+
+# 3) Data loads: keyed upsert through the object structure's BULK API.
+#    key = columns that identify a record; all_or_nothing defaults to true.
+data:
+  - os: MXAPILOCATION
+    file: ./data/locations.csv
+    key: [location, siteid]
+    all_or_nothing: true
+
+manual:
+  - None for this example. List anything the API cannot do (Apply Configuration Changes, re-sign mobile apps).
+
+rollback: >
+  Config: redeploy the backup that `maxdev deploy --apply` stores in .maxdev/ (uploaded as a CI artifact).
+  Data: set the two locations to status DECOMMISSIONED; storeroom locations cannot be deleted once used.
