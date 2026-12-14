@@ -36,7 +36,8 @@ so the repo works before credentials exist.
 
 | Environment | Secrets | Protection rules |
 |---|---|---|
-| `dev-readonly`, `test-readonly`, `prod-readonly` | read-only API key | none (read-only by `MAXIMO_PROTECTED=true`) |
+| `dev-readonly` | read-only API key | deployment branches: protected branches + PR refs (read-only by `MAXIMO_PROTECTED=true`) |
+| `test-readonly`, `prod-readonly` | read-only API key | deployment branch `main` + tags `v*` (prod-readonly: tags `v*` only) |
 | `dev` | writer API key | deployment branch `main` only; reviewers optional |
 | `test` | writer API key | **required reviewers (1+)**, deployment branch `main` + tags `v*` |
 | `prod` | writer API key | **required reviewers (2)**, prevent self-review, deployment **tags `v*` only**, wait timer (e.g. 10 min) |
@@ -44,9 +45,22 @@ so the repo works before credentials exist.
 Each environment needs `MAXIMO_BASE_URL`, `MAXIMO_API_KEY`, `MAXDEV_LICENSE`. Use a different
 integration user per environment; never reuse a PROD key elsewhere.
 
-**Ledger tags:** add a tag ruleset for `applied/test/*` and `applied/prod/*` that blocks deletion and
-updates by everyone except GitHub Actions, so the record cannot be rewritten by hand.
-`applied/dev/*` tags move when a migration is re-applied to DEV.
+### These GitHub settings are the security boundary — not the workflow files
+
+The checks inside the workflows (PROD only from a `v…` tag, the ledger gate) run from whatever ref
+the workflow is started on. Someone who can push a branch or tag can change that copy of the
+workflow, or push a fake `applied/...` tag that the gate would believe. They are guard rails
+against mistakes. Writes are protected by these settings, all of which are **required**:
+
+1. **Environment deployment rules** (table above). A ref not allowed by `prod` never receives the
+   PROD writer secrets, whatever the workflow file says.
+2. **Tag ruleset `v*`**: only maintainers may create tags; nobody may update or delete them.
+3. **Tag ruleset `applied/**`**: create, update and delete restricted to the **GitHub Actions** app
+   (bypass list), so only `deploy-dev` / `promote` can write ledger records. Without it, a forged
+   `applied/dev/<ID>` tag would let a migration skip DEV.
+4. **Branch ruleset `main`**: PRs + reviews + required checks, no force push (see step 2 above).
+
+`applied/dev/*` tags move when a migration is re-applied to DEV (Actions only, via the bypass).
 
 **Releasing to PROD:** after TEST is signed off, create a release tag (`git tag v2026.12.1 && git push
 origin v2026.12.1`), then run **promote** with *Use workflow from → Tags → v2026.12.1* and target `prod`.

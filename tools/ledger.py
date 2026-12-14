@@ -14,6 +14,10 @@ its data files, DM zips and every config file the spec resolves to. Promotion ru
   * test/prod are immutable: an applied migration with a different fingerprint is refused
     (R-08 — add a new migration); the same fingerprint is skipped as already applied;
   * dev is mutable: a changed migration is re-applied there.
+
+Trust: these rules read tags from the repository. They stop mistakes, not a person who can
+push tags — that is the job of the GitHub tag rulesets (`applied/**` writable only by GitHub
+Actions, `v*` maintainers only) and environment deployment rules. See docs/CI.md.
 """
 from __future__ import annotations
 
