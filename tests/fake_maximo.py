@@ -2,7 +2,7 @@
 
 Implements: GET /api/os/<os> (oslc.where with =, "X%", in [..], and),
 POST create, POST {href} with x-method-override PATCH(MERGE)/DELETE, BULK,
-GET {href}, /api/whoami, /api/script/<name>.
+GET {href}, GET {href}/maxappsall (group rights), /api/whoami, /api/script/<name>.
 """
 from __future__ import annotations
 
@@ -85,6 +85,13 @@ class FakeMaximo:
                 return Resp(404, {"Error": {"message": "BMXAA script not found"}}, url)
             return Resp(200, self.scripts[name](params, body), url, {"Content-Type": "text/plain"})
         override = headers.get("x-method-override")
+        if path.endswith("/maxappsall") and method == "GET":   # group's apps + sig options (MXAPIGROUP child)
+            _, grp = self._find_href(url.split("?")[0].rsplit("/", 1)[0])
+            if grp is None:
+                return Resp(404, {"Error": {"message": "not found"}}, url)
+            m = re.match(r'app="([^"]*)"', params.get("oslc.where", ""))
+            rows = [a for a in grp.get("maxapps", []) if not m or a.get("app") == m.group(1)]
+            return Resp(200, {"member": rows}, url)
         os_name, rec = self._find_href(url)
         if rec is not None:
             if override == "DELETE":

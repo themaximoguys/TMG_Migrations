@@ -1,5 +1,6 @@
 """Capture: read-only extract from DEV into src/ + a migration spec. Against the in-memory Manage API
 (tests/fake_maximo.py); src/, migrations/ and the ledger point at a throwaway git repo."""
+import json
 import os
 import shutil
 import subprocess
@@ -26,8 +27,17 @@ DOMAIN = {"domainid": "TMGCAP", "domaintype": "ALN", "description": "Captured", 
 
 class Capture(unittest.TestCase):
     def setUp(self):
-        self.fake = FakeMaximo(("MHDOMAIN", "MXAPIDOMAIN"))
+        self.fake = FakeMaximo(("MHDOMAIN", "MXAPIDOMAIN", "MXAPIGROUP", "MXAPILOCATION"))
         self.fake.seed("MHDOMAIN", DOMAIN)
+        self.fake.seed("MXAPIGROUP", {"groupname": "TMGPLAN", "maxapps": [
+            {"app": "WOTRACK", "sigoption": [{"optionname": "READ", "authorized": True},
+                                             {"optionname": "SAVE", "authorized": True},
+                                             {"optionname": "DELETE", "authorized": False}]},
+            {"app": "ASSET", "sigoption": [{"optionname": "READ", "authorized": True}]},
+            {"app": "LOCATION", "sigoption": [{"optionname": "READ", "authorized": False}]}]})
+        self.fake.seed("MXAPILOCATION", *[{"location": f"SR{i}", "siteid": "S1", "description": f"Store {i}",
+                                           "type": "STOREROOM"} for i in range(3)],
+                       {"location": "OTHER", "siteid": "S2", "description": "x", "type": "OPERATING"})
         registry._os_cache.clear()
         self.env = mock.patch.dict(os.environ, {"MAXIMO_BASE_URL": FakeMaximo.base, "MAXIMO_API_KEY": "k",
                                                 "MAXIMO_PROTECTED": "true"})
@@ -71,7 +81,8 @@ class Capture(unittest.TestCase):
                          [("domain", ["TMGCAP"]), ("autoscript", ["A.SAVE", "B"]), ("object", ["WORKORDER"])])
 
     def test_parse_items_rejects_bad_input(self):
-        for bad in ("", "nosuchtype:X", "domain:", 'domain:A"or"1', "domain:A B:C", "domain:$(id)",
+        self.assertEqual(capture.parse_items(""), [])           # allowed: a data-only capture
+        for bad in ("nosuchtype:X", "domain:", 'domain:A"or"1', "domain:A B:C", "domain:$(id)",
                     "domain:../x", " ".join(f"domain:D{i}" for i in range(41))):
             with self.subTest(items=bad), self.assertRaises(ValueError):
                 capture.parse_items(bad)
@@ -127,6 +138,97 @@ class Capture(unittest.TestCase):
         self.assertIn("MIG-0007-CAP", md)
         self.assertIn("TMGCAP.json", md)
         self.assertIn("TODO", md)
+
+
+    # --- app-rights (group/app pairs; only authorized options; grant-only on deploy)
+    def test_apprights_captures_authorized_options_per_app(self):
+        r = capture.capture("MIG-0007-CAP", "apprights:TMGPLAN/WOTRACK,TMGPLAN/ASSET")
+        f = registry.get("apprights").dir / "TMGPLAN.json"
+        self.assertEqual(json.loads(f.read_text()),
+                         {"groupname": "TMGPLAN", "rights": {"ASSET": ["READ"], "WOTRACK": ["READ", "SAVE"]}})
+        self.assertEqual(migrate.load("MIG-0007-CAP")["config"], [{"apprights": ["TMGPLAN"]}])
+        self.assertEqual(migrate.validate("MIG-0007-CAP"), [])
+        self.assertIn("TMGPLAN.json", " ".join(r["files"]))
+        self.assertEqual(self.writes(), [])
+
+    def test_apprights_keeps_other_apps_already_in_the_file(self):
+        capture.capture("MIG-0007-CAP", "apprights:TMGPLAN/ASSET")
+        capture.capture("MIG-0007-CAP", "apprights:TMGPLAN/WOTRACK")
+        rec = json.loads((registry.get("apprights").dir / "TMGPLAN.json").read_text())
+        self.assertEqual(sorted(rec["rights"]), ["ASSET", "WOTRACK"])
+
+    def test_apprights_errors(self):
+        for items, why in (("apprights:NOGROUP/WOTRACK", "NOGROUP"), ("apprights:TMGPLAN/LOCATION", "no rights"),
+                           ("apprights:TMGPLAN/NOAPP", "NOAPP")):
+            with self.subTest(items=items), self.assertRaises(capture.CaptureError) as e:
+                capture.capture("MIG-0007-CAP", items)
+            self.assertIn(why, str(e.exception))
+        for bad in ("apprights:TMGPLAN", "apprights:TMG PLAN/X", 'apprights:A/B"', "apprights:A/B/C"):
+            with self.subTest(items=bad), self.assertRaises(ValueError):
+                capture.parse_items(bad)
+
+    # --- data export (one object structure per run, where required, keyed)
+    DATA = {"os": "MXAPILOCATION", "key": "location,siteid", "select": "location,siteid,description",
+            "where": 'siteid="S1" and type="STOREROOM"'}
+
+    def test_data_export_writes_rows_and_spec_entry(self):
+        r = capture.capture("MIG-0007-CAP", "", data=dict(self.DATA))
+        f = migrate.MIGRATIONS / "MIG-0007-CAP" / "data" / "mxapilocation.json"
+        rows = json.loads(f.read_text())
+        self.assertEqual(sorted(x["location"] for x in rows), ["SR0", "SR1", "SR2"])
+        self.assertEqual(set(rows[0]), {"location", "siteid", "description"})
+        m = migrate.load("MIG-0007-CAP")
+        self.assertEqual(m["data"], [{"os": "MXAPILOCATION", "file": "./data/mxapilocation.json",
+                                      "key": ["location", "siteid"], "all_or_nothing": True}])
+        self.assertNotIn("config", [k for k, v in m.items() if v])
+        self.assertEqual(migrate.validate("MIG-0007-CAP"), [])
+        self.assertEqual(r["data"], {"os": "MXAPILOCATION", "rows": 3, "file": "migrations/MIG-0007-CAP/data/mxapilocation.json"})
+        self.assertEqual(self.writes(), [])
+
+    def test_data_export_with_config_items_together(self):
+        capture.capture("MIG-0007-CAP", "domain:TMGCAP", data=dict(self.DATA))
+        m = migrate.load("MIG-0007-CAP")
+        self.assertEqual((m["config"], len(m["data"])), ([{"domain": ["TMGCAP"]}], 1))
+
+    def test_data_export_into_existing_spec_is_reported_not_written(self):
+        capture.capture("MIG-0007-CAP", "domain:TMGCAP")
+        r = capture.capture("MIG-0007-CAP", "", data=dict(self.DATA))
+        self.assertIn("data: MXAPILOCATION ./data/mxapilocation.json", r["missing_in_spec"])
+
+    def test_data_export_refuses_bad_or_unbounded_requests(self):
+        bad = [{"where": ""}, {"where": 'siteid="S1" or 1=1'}, {"where": 'siteid="S1\\"'}, {"where": "siteid=S1"},
+               {"key": ""}, {"key": "location,assetnum"}, {"select": "*"}, {"select": "location,siteid,desc;x"},
+               {"os": "mxapilocation;x"}, {"limit": 0}, {"limit": capture.MAX_ROWS + 1}, {"file": "../x.json"}]
+        for b in bad:
+            with self.subTest(**{k: str(v) for k, v in b.items()}), self.assertRaises(ValueError):
+                capture.capture("MIG-0007-CAP", "", data={**self.DATA, **b})
+        self.assertFalse((migrate.MIGRATIONS / "MIG-0007-CAP").exists())
+        self.assertEqual(self.fake.calls, [])                    # refused before any call
+
+    def test_data_export_keeps_only_selected_columns(self):
+        """Even if the API returns more (child objects, internal fields), only the selected columns are written."""
+        orig = mxclient.MaximoClient.query
+
+        def query(self_, *a, **k):
+            return [{**r, "extra": "x", "_rowstamp": "1"} for r in orig(self_, *a, **k)]
+        with mock.patch.object(mxclient.MaximoClient, "query", query):
+            capture.capture("MIG-0007-CAP", "", data=dict(self.DATA))
+        rows = json.loads((migrate.MIGRATIONS / "MIG-0007-CAP" / "data" / "mxapilocation.json").read_text())
+        self.assertEqual({k for r in rows for k in r}, {"location", "siteid", "description"})
+
+    def test_data_export_with_no_rows_fails(self):
+        with self.assertRaises(capture.CaptureError):
+            capture.capture("MIG-0007-CAP", "", data={**self.DATA, "where": 'siteid="NOPE"'})
+        self.assertFalse((migrate.MIGRATIONS / "MIG-0007-CAP").exists())
+
+    def test_data_export_hits_the_limit_fails(self):
+        with self.assertRaises(capture.CaptureError) as e:
+            capture.capture("MIG-0007-CAP", "", data={**self.DATA, "limit": 2})
+        self.assertIn("limit", str(e.exception))
+
+    def test_needs_items_or_data(self):
+        with self.assertRaises(ValueError):
+            capture.capture("MIG-0007-CAP", "")
 
 
 if __name__ == "__main__":

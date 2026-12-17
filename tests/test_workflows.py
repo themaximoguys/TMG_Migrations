@@ -148,6 +148,8 @@ class WorkflowGuardRails(unittest.TestCase):
         self.assertTrue(any("MAXIMO_API_KEY" in r and "exit 1" in r for r in runs[:2]), "missing an early secrets check")
         for step in job["steps"]:
             self.assertNotRegex(step.get("run", ""), r"\$\{\{\s*(inputs\.|github\.actor)")
+        self.assertEqual({k for k in doc["on"]["workflow_dispatch"]["inputs"]},
+                         {"migration", "items", "data_os", "data_key", "data_select", "data_where", "data_limit"})
 
 
 if __name__ == "__main__":

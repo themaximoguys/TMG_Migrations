@@ -391,8 +391,13 @@ def main(argv=None) -> int:
     x.add_argument("--readme", default=""); x.add_argument("--apply", action="store_true")
     x.add_argument("--env", required=True, choices=sorted(ENVS))
     x = sub.add_parser("capture", help="read-only: extract items from DEV into src/ and start/refresh a migration spec")
-    x.add_argument("id"); x.add_argument("items", help='e.g. "domain:TMGPRIORITY autoscript:WO.SAVE,WO.VALIDATE"')
+    x.add_argument("id"); x.add_argument("items", nargs="?", default="", help='e.g. "domain:TMGPRIORITY autoscript:WO.SAVE apprights:GROUP/WOTRACK"')
     x.add_argument("--owner", default=""); x.add_argument("--summary", help="also write the markdown summary here")
+    for f in ("os", "key", "select", "where", "limit", "file"):
+        x.add_argument(f"--data-{f}", default="", help={"os": "data export: object structure, e.g. MXAPILOCATION",
+                       "key": "match columns, e.g. location,siteid", "select": "columns to export (must include key)",
+                       "where": 'required, e.g. siteid="BEDFORD" and type="STOREROOM"',
+                       "limit": "max rows (default 1000)", "file": "file name under data/ (default <os>.json)"}[f])
     x = sub.add_parser("release-notes", help="offline: markdown notes for a v… tag (run on a checkout of that tag)")
     x.add_argument("tag"); x.add_argument("--prev", help="previous release tag (default: newest v… before TAG)")
     x.add_argument("--out", help="write to this file instead of stdout")
@@ -400,7 +405,8 @@ def main(argv=None) -> int:
 
     if a.cmd == "capture":
         import capture
-        return capture.main(a.id, a.items, a.owner, a.summary)
+        data = {f: getattr(a, f"data_{f}") for f in ("os", "key", "select", "where", "limit", "file")}
+        return capture.main(a.id, a.items, a.owner, a.summary, data if a.data_os else None)
     if a.cmd == "release-notes":
         import release
         return release.main(a.tag, a.prev, a.out)

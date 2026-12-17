@@ -1,5 +1,6 @@
 # Capture configuration from DEV into a migration branch (tools/capture.py). Read-only on Maximo.
-#   1. `maxdev extract` (GET only, dev-readonly key, MAXIMO_PROTECTED=true) writes the items into src/;
+#   1. `maxdev extract` (GET only, dev-readonly key, MAXIMO_PROTECTED=true) writes the items into src/
+#      (apprights: GROUP/APP pairs); optionally one data export into migrations/<ID>/data/;
 #   2. a new migration gets migrations/<ID>/migration.yaml with TODOs; an existing one is never rewritten;
 #   3. gitleaks scans the result BEFORE anything is committed;
 #   4. one commit on branch migration/<ID> (never main, never force) and a draft PR into main.
@@ -16,8 +17,29 @@ on:
         description: "Migration id, e.g. MIG-0002-NEW-DOMAIN (new or existing, not yet on TEST/PROD)"
         required: true
       items:
-        description: "type:NAME[,NAME] separated by spaces, e.g. domain:TMGPRIORITY autoscript:WO.SAVE (see maxdev types)"
-        required: true
+        description: "Config: type:NAME[,NAME] by spaces, e.g. domain:TMGPRIORITY autoscript:WO.SAVE apprights:GROUP/WOTRACK"
+        required: false
+        default: ""
+      data_os:
+        description: "Data export (optional): object structure, e.g. MXAPILOCATION"
+        required: false
+        default: ""
+      data_key:
+        description: "Data: match columns, e.g. location,siteid"
+        required: false
+        default: ""
+      data_select:
+        description: "Data: columns to export, must include the key, e.g. location,siteid,description,type"
+        required: false
+        default: ""
+      data_where:
+        description: 'Data: required filter, e.g. siteid="BEDFORD" and type="STOREROOM"'
+        required: false
+        default: ""
+      data_limit:
+        description: "Data: max rows (default 1000, at most 5000); more rows fails instead of truncating"
+        required: false
+        default: ""
 
 permissions:
   contents: write          # push branch migration/<ID>
@@ -35,6 +57,11 @@ concurrency:
 env:
   MID: ${{ inputs.migration }}
   ITEMS: ${{ inputs.items }}
+  DATA_OS: ${{ inputs.data_os }}
+  DATA_KEY: ${{ inputs.data_key }}
+  DATA_SELECT: ${{ inputs.data_select }}
+  DATA_WHERE: ${{ inputs.data_where }}
+  DATA_LIMIT: ${{ inputs.data_limit }}
 
 jobs:
   capture:
@@ -60,7 +87,7 @@ jobs:
       - name: Check inputs
         run: |
           [[ "$MID" =~ ^MIG-[0-9]{4}(-[A-Z0-9-]+)?$ ]] || { echo "::error::bad migration id"; exit 1; }
-          [ -n "$ITEMS" ] || { echo "::error::no items"; exit 1; }
+          [ -n "$ITEMS" ] || [ -n "$DATA_OS" ] || { echo "::error::give items and/or a data export (data_os)"; exit 1; }
       - name: Run from main only
         run: |
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::run capture from main (Use workflow from: main)"; exit 1; }
@@ -95,7 +122,12 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Capture from DEV (read-only)
-        run: python tools/migrate.py capture "$MID" "$ITEMS" --owner "$OWNER" --summary capture.md
+        run: |
+          args=()
+          if [ -n "$DATA_OS" ]; then
+            args=(--data-os "$DATA_OS" --data-key "$DATA_KEY" --data-select "$DATA_SELECT" --data-where "$DATA_WHERE" --data-limit "$DATA_LIMIT")
+          fi
+          python tools/migrate.py capture "$MID" "$ITEMS" --owner "$OWNER" --summary capture.md "${args[@]}"
       - name: Secret scan before commit
         run: |
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar -xz gitleaks
@@ -123,7 +155,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "::notice::nothing changed: DEV matches the branch"; echo "pushed=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          git commit -q -m "capture($MID): from DEV" -m "Items: $ITEMS" -m "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          git commit -q -m "capture($MID): from DEV" -m "Items: ${ITEMS:-none}" -m "Data: ${DATA_OS:-none}" -m "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           auth=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)
           echo "::add-mask::$auth"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin "HEAD:refs/heads/$BRANCH"

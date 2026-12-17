@@ -106,8 +106,21 @@ origin v2026.12.1`), then run **promote** with *Use workflow from → Tags → v
 
 ## Capture from DEV (`capture.yml`)
 
-Starts a migration from what is already built in DEV. Inputs: the migration id and the items, as
-`type:NAME[,NAME]` separated by spaces (types from `maxdev types`, at most 40 names, R-07). The job:
+Starts a migration from what is already built in DEV. Inputs: the migration id, and the items and/or one
+data export.
+
+- **items**: `type:NAME[,NAME]` separated by spaces (types from `maxdev types`, at most 40 names, R-07).
+  App rights: `apprights:GROUP/APP[,GROUP/APP]`. The options the group currently holds on each app
+  (authorized only) are merged into `src/02-security/app-rights/GROUP.json`; apps already in that file are kept.
+  Deploy is grant-only, so a captured file never revokes anything on TEST/PROD.
+- **data** (`data_os`, `data_key`, `data_select`, `data_where`, `data_limit`): one object structure per run,
+  written to `migrations/<ID>/data/<os>.json` and added to the spec as a keyed, all-or-nothing load.
+  `where` is required (no unrestricted dumps) and limited to `attr = "value"` clauses (also `!=`, `<`, `>`, `<=`,
+  `>=`, `in [..]`) joined by `and`; columns are explicit and must include the key; more rows than the limit
+  (default 1000, max 5000, R-20) fails instead of truncating. Check the rows for personal data before the PR
+  is marked ready.
+
+The job:
 
 1. extracts each item with `maxdev extract` using the **read-only** key (`dev-readonly`,
    `MAXIMO_PROTECTED=true`); a name not found on DEV fails the run;

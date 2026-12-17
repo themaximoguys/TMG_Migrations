@@ -4,7 +4,7 @@ Read [RULES.md](RULES.md) first. The target environment must be bootstrapped
 (`migrate.py bootstrap` / `preflight`) before a plan can pass.
 
 **Shortcut for config:** run the **capture** workflow (migration id + items such as
-`domain:TMGPRIORITY autoscript:WO.SAVE`). It extracts the items read-only from DEV, writes the spec for a new
+`domain:TMGPRIORITY autoscript:WO.SAVE apprights:GROUP/WOTRACK`, and/or one data export). It extracts read-only from DEV, writes the spec for a new
 migration, and opens a draft PR from branch `migration/<ID>`; continue at step 3 on that branch, and push a
 commit so `ci` and `plan` run (see [CI.md](CI.md)). Locally: `python3 tools/migrate.py capture ID "ITEMS"`.
 

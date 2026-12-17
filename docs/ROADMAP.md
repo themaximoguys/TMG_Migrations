@@ -22,5 +22,6 @@ tests against a fake Manage API, docs, example migration. Environment bootstrap 
   since the previous release, their dev/test/prod state and the PROD gate decision (`migrate.py release-notes`).
   Offline, no secrets.
 - ✅ `capture.yml` (2026-12-17): manual read-only extract of config from DEV into `src/` + migration spec on
-  branch `migration/<ID>`, gitleaks before commit, draft PR (`migrate.py capture`). Not yet run on a real tenant.
+  branch `migration/<ID>`, gitleaks before commit, draft PR (`migrate.py capture`). App rights (GROUP/APP) and one
+  keyed data export per run included. Not yet run on a real tenant.
 - Slack/Teams notification on promotion.
