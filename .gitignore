@@ -11,3 +11,15 @@ __pycache__/
 .venv/
 .DS_Store
 .idea/
+
+# Secrets — never commit (keys, certificates, credentials, env files)
+.env.*
+!.env.example
+*.p12
+*.pfx
+id_rsa*
+credentials*.json
+client_secret*.json
+service-account*.json
+.secrets/
+*.secret
