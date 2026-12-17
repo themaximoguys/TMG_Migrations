@@ -198,7 +198,10 @@ class Capture(unittest.TestCase):
     def test_data_export_refuses_bad_or_unbounded_requests(self):
         bad = [{"where": ""}, {"where": 'siteid="S1" or 1=1'}, {"where": 'siteid="S1\\"'}, {"where": "siteid=S1"},
                {"key": ""}, {"key": "location,assetnum"}, {"select": "*"}, {"select": "location,siteid,desc;x"},
-               {"os": "mxapilocation;x"}, {"limit": 0}, {"limit": capture.MAX_ROWS + 1}, {"file": "../x.json"}]
+               {"os": "mxapilocation;x"}, {"limit": 0},
+               {"where": 'siteid!="x"'}, {"where": 'location="%"'}, {"where": 'location="%" and siteid!="Z"'},
+               {"where": "assetnum>0"}, {"os": "MXAPIPERSON"}, {"os": "MXAPIAPIKEY"}, {"os": "MXAPIMAXUSER"},
+               {"select": "location,siteid,email"}, {"limit": capture.MAX_ROWS + 1}, {"file": "../x.json"}]
         for b in bad:
             with self.subTest(**{k: str(v) for k, v in b.items()}), self.assertRaises(ValueError):
                 capture.capture("MIG-0007-CAP", "", data={**self.DATA, **b})
@@ -215,6 +218,11 @@ class Capture(unittest.TestCase):
             capture.capture("MIG-0007-CAP", "", data=dict(self.DATA))
         rows = json.loads((migrate.MIGRATIONS / "MIG-0007-CAP" / "data" / "mxapilocation.json").read_text())
         self.assertEqual({k for r in rows for k in r}, {"location", "siteid", "description"})
+
+    def test_data_export_narrow_prefix_and_in_are_allowed(self):
+        for w in ('siteid="S1" and location="SR%"', 'location in ["SR0","SR1"] and siteid="S1"'):
+            with self.subTest(where=w):
+                self.assertEqual(capture.check_data({**self.DATA, "where": w})["where"], w)
 
     def test_data_export_with_no_rows_fails(self):
         with self.assertRaises(capture.CaptureError):

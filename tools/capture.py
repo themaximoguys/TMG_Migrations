@@ -33,6 +33,8 @@ GRANT_RE = re.compile(r"^[A-Z0-9_]{1,30}/[A-Z0-9_]{1,30}$")      # apprights GRO
 OS_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,29}$")
 ATTR_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 FILE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}\.json$")
+# credentials / identities / personal data: never exported by capture (hand-write a load if truly needed)
+DENY_OS_RE = re.compile(r"APIKEY|USER|PERSON|LABOR|PROP|ENDPOINT|PASSWORD|LOGIN|CRYPT|TOKEN|CERT")
 # OSLC where, restricted: clauses joined by " and "; quoted values without quotes/backslashes
 _VAL = r'"[A-Za-z0-9_ .%:/@+-]{0,100}"|-?[0-9]+(?:\.[0-9]+)?'
 CLAUSE_RE = re.compile(rf'^([a-z][a-z0-9_.]{{0,59}})\s*(?:(=|!=|>=|<=|>|<)\s*({_VAL})|\s+in\s+\[\s*({_VAL})(\s*,\s*({_VAL}))*\s*\])$')
@@ -93,12 +95,16 @@ def check_data(d: dict | None) -> dict | None:
     os_name = str(d.get("os") or "").strip().upper()
     if not OS_RE.match(os_name):
         raise ValueError(f"data: bad object structure {d.get('os')!r}")
+    if DENY_OS_RE.search(os_name):
+        raise ValueError(f"data: {os_name} holds credentials or personal data; capture does not export it")
     key = [k.strip().lower() for k in str(d.get("key") or "").split(",") if k.strip()]
     sel = [c.strip().lower() for c in str(d.get("select") or "").split(",") if c.strip()]
     if not key:
         raise ValueError("data: key required (columns that identify a record, R-18)")
     if not sel or len(sel) > 60 or not all(ATTR_RE.match(c) for c in sel + key):
         raise ValueError("data: select must list the columns to export (letters, digits, _; no *)")
+    if pii := [c for c in sel if migrate.PII_RE.search(c)]:
+        raise ValueError(f"data: column(s) {pii} look like personal data; capture does not export them")
     if missing := [k for k in key if k not in sel]:
         raise ValueError(f"data: key column(s) {missing} must be in select")
     where = " ".join(str(d.get("where") or "").split())
@@ -107,6 +113,10 @@ def check_data(d: dict | None) -> dict | None:
     for c in re.split(r"\s+and\s+", where):
         if not CLAUSE_RE.match(c):
             raise ValueError(f"data: where clause {c!r} not allowed (attr = \"value\", != > < >= <=, in [..], joined by and)")
+    # at least one clause must really narrow: `=` or `in` with a value that is not just a wildcard
+    if not any((m := CLAUSE_RE.match(c)) and (m.group(2) == "=" or m.group(4)) and
+               re.sub(r'[%"\s]', "", m.group(3) or m.group(4) or "") for c in re.split(r"\s+and\s+", where)):
+        raise ValueError('data: where needs at least one narrowing clause (attr = "value" or attr in [..], not just %)')
     try:
         limit = 1000 if d.get("limit") in (None, "") else int(d["limit"])
     except (TypeError, ValueError):

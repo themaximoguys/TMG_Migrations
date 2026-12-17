@@ -116,7 +116,9 @@ data export.
 - **data** (`data_os`, `data_key`, `data_select`, `data_where`, `data_limit`): one object structure per run,
   written to `migrations/<ID>/data/<os>.json` and added to the spec as a keyed, all-or-nothing load.
   `where` is required (no unrestricted dumps) and limited to `attr = "value"` clauses (also `!=`, `<`, `>`, `<=`,
-  `>=`, `in [..]`) joined by `and`; columns are explicit and must include the key; more rows than the limit
+  `>=`, `in [..]`) joined by `and`, with at least one `=`/`in` clause that is not just `%`; structures
+  holding credentials or people (person, user, labor, API keys, properties, endpoints…) and personal-data columns
+  (email, phone, …) are refused; columns are explicit and must include the key; more rows than the limit
   (default 1000, max 5000, R-20) fails instead of truncating. Check the rows for personal data before the PR
   is marked ready.
 
