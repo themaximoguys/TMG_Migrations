@@ -113,6 +113,43 @@ class Drift(unittest.TestCase):
         os.environ["MAXIMO_PROTECTED"] = "true"
         self.assertEqual(drift.check("dev")["status"], "error")
 
+    def test_errors_never_publish_tenant_url_or_key(self):
+        """The issue body is created through the API, so Actions log masking does not apply to it."""
+        self.deploy()
+        os.environ["MAXIMO_PROTECTED"] = "true"
+        url, key = FakeMaximo.base, "k"
+        os.environ["MAXDEV_LICENSE"] = "LICENSE-SECRET-TEXT"
+        leak = f"HTTPSConnectionPool(host='{url.split('//')[1].split('/')[0]}'): {url}/api/os/x?apikey=SECRETKEY123&lean=1 LICENSE-SECRET-TEXT"
+        with mock.patch("maxdev.engine.Session", side_effect=ConnectionError(leak)):
+            r = drift.check("dev")
+        with mock.patch("maxdev.engine.diff", return_value={"results": [{"file": "f", "status": "error", "error": leak}]}):
+            r2 = drift.check("dev")
+        for text in (json.dumps(r), drift.markdown(r), json.dumps(r2), drift.markdown(r2)):
+            for secret in (url, url.split("//")[1].split("/")[0], "SECRETKEY123", "LICENSE-SECRET-TEXT"):
+                self.assertNotIn(secret, text)
+        self.assertEqual(r["status"], "error")
+        self.assertIn("ConnectionError", r["error"])
+
+    def test_summary_carries_no_live_values(self):
+        """Issue body / job summary: permanent and e-mailed, so states only — diffs stay in the artifact."""
+        self.deploy()
+        self.live_domain()["description"] = "LIVE-VALUE-ONLY-IN-ARTIFACT"
+        r = self.check()
+        self.assertIn("LIVE-VALUE-ONLY-IN-ARTIFACT", drift.markdown(r))
+        summary = drift.markdown(r, diffs=False)
+        self.assertNotIn("LIVE-VALUE-ONLY-IN-ARTIFACT", summary)
+        self.assertIn("src/03-domains/TMGMIGSTATUS.json: changed", summary)
+        self.assertIn("artifact", summary)
+
+    def test_backticks_in_live_values_cannot_break_out_of_the_code_block(self):
+        self.deploy()
+        self.live_domain()["description"] = "```\n## injected heading\n```"
+        md = drift.markdown(self.check())
+        fences = [ln for ln in md.splitlines() if ln.startswith("```")]
+        self.assertTrue(fences and all(len(f.rstrip("diff")) >= 4 for f in fences), fences)
+        inside = md.split(fences[0], 1)[1].split("\n" + fences[1].rstrip("diff") + "\n", 1)[0]
+        self.assertIn("## injected heading", inside, "the injected text must stay inside the fenced block")
+
     def test_report_and_exit_codes(self):
         self.deploy()
         self.live_domain()["description"] = "x"
@@ -126,6 +163,7 @@ class Drift(unittest.TestCase):
             self.assertEqual(report["status"], "drift")
             self.assertIn("MIG-0001-EXAMPLE", md)
             self.assertIn("```diff", md)
+            self.assertTrue((out / "drift.dev.summary.md").exists())
         finally:
             shutil.rmtree(out)
 

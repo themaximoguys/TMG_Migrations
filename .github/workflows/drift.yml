@@ -1,6 +1,7 @@
 # Nightly configuration drift check, read-only. For each environment, compares live Maximo config with
 # the version the ledger recorded there (applied/<env>/<ID>) — see tools/drift.py for what counts.
 # One issue per environment (label "drift"): opened/updated on drift or error, closed when clean.
+# Issue + job summary carry states only; diffs and error details are only in the drift-<env> artifact.
 # Read-only key (<env>-readonly) and MAXIMO_PROTECTED=true: nothing here can write to Maximo.
 name: drift
 
@@ -78,7 +79,7 @@ jobs:
           python tools/migrate.py drift --env "$TARGET" || rc=$?
           case $rc in 0) s=clean ;; 1) s=drift ;; *) s=error ;; esac
           echo "status=$s" >> "$GITHUB_OUTPUT"
-          cat ".maxdev/reports/drift.$TARGET.md" >> "$GITHUB_STEP_SUMMARY"
+          cat ".maxdev/reports/drift.$TARGET.summary.md" >> "$GITHUB_STEP_SUMMARY"   # no live values (see tools/drift.py)
 
       - uses: actions/upload-artifact@v4
         if: always() && steps.drift.outcome != 'skipped'
@@ -100,7 +101,8 @@ jobs:
             const { owner, repo } = context.repo;
             const title = `Configuration drift: ${env}`;
             const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
-            let body = fs.readFileSync(`.maxdev/reports/drift.${env}.md`, 'utf8');
+            // summary only: issues are permanent and e-mailed; diffs stay in the 30-day artifact
+            let body = fs.readFileSync(`.maxdev/reports/drift.${env}.summary.md`, 'utf8');
             if (body.length > 60000) body = body.slice(0, 60000) + '\n…truncated — see the run artifact';
             body += `\n\n<sub>Updated by the [drift workflow](${run}). Closes itself when ${env} is clean again.</sub>\n`;
             try {
