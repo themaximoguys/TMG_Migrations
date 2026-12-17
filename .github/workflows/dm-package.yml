@@ -77,8 +77,8 @@ jobs:
           if [ -n "$missing" ]; then
             echo "::error::environment 'dev' is missing secrets:$missing (see docs/CI.md)"; exit 1
           fi
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -92,7 +92,7 @@ jobs:
           { echo "## DM package created from \`$PKGDEF\` on DEV"
             echo "Find the package id in the \`dm-create-$PKGDEF\` artifact or Maximo's Migration Manager, then"
             echo "run **dm-package** again with that id (create unticked) to download it."; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: dm-create-${{ inputs.pkgdef }}
@@ -122,8 +122,8 @@ jobs:
           if [ -n "$missing" ]; then
             echo "::error::environment 'dev-readonly' is missing secrets:$missing (see docs/CI.md)"; exit 1
           fi
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -136,7 +136,7 @@ jobs:
           { echo "## DM package \`$PKGDEF\` / \`$PACKAGE_ID\` downloaded from DEV"; echo '```'
             cat ".maxdev/dm/$PKGDEF-$PACKAGE_ID.txt"; echo '```'
             echo "Next: copy the zip into \`migrations/<ID>/packages/\`, reference it with \`dm:\` and open a pull request."; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dm-${{ inputs.pkgdef }}-${{ inputs.package_id }}
           path: |
