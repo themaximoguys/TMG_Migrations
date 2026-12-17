@@ -83,6 +83,17 @@ class WorkflowGuardRails(unittest.TestCase):
         pr = load("plan.yml")["on"]["pull_request"]
         self.assertFalse(pr and pr.get("paths"))
 
+    def test_drift_is_read_only(self):
+        """drift.yml holds only read-only keys and can never write to Maximo or the repo."""
+        doc = load("drift.yml")
+        self.assertEqual(doc["permissions"], {"contents": "read", "issues": "write"})
+        job = doc["jobs"]["drift"]
+        self.assertTrue(job["environment"].endswith("-readonly"))
+        self.assertEqual(job["env"]["MAXIMO_PROTECTED"], "true")
+        runs = "\n".join(s.get("run", "") for s in job["steps"])
+        for word in ("--apply", "--yes", " apply ", "record", "git push"):
+            self.assertNotIn(word, runs)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,7 @@
 | `deploy-dev.yml` | push to `main` (migrations/src), manual | `dev` | reconcile: every dev migration → gate (skip if DEV has this fingerprint) → plan → apply → tag |
 | `promote.yml` | manual (migration, target) | `<target>-readonly`, then `<target>` | gate → plan → approval → apply → tag |
 | `plan.yml` | every PR, manual | `dev-readonly` environment | read-only dry run vs DEV for the migrations the PR touches (none → passes), PR comment |
+| `drift.yml` | nightly 05:17 UTC, manual (env) | `<env>-readonly` | live config vs ledger per environment; `drift` issue opened/updated/closed (see below) |
 
 `plan.yml` uses `pull_request` (not `pull_request_target`), so forks never get secrets, and it forces
 `MAXIMO_PROTECTED=true`, so the engine refuses any write even if a command asked for one.
@@ -49,7 +50,7 @@ so the repo works before credentials exist.
 | Environment | Secrets | Protection rules |
 |---|---|---|
 | `dev-readonly` | read-only API key | deployment branches: protected branches + PR refs (read-only by `MAXIMO_PROTECTED=true`) |
-| `test-readonly`, `prod-readonly` | read-only API key | deployment branch `main` + tags `v*` (prod-readonly: tags `v*` only) |
+| `test-readonly`, `prod-readonly` | read-only API key | deployment branch `main` + tags `v*` (`main` is needed for the nightly drift check; the PROD *writer* environment `prod` stays tags-only) |
 | `dev` | writer API key | deployment branch `main` only; reviewers optional |
 | `test` | writer API key | **required reviewers (1+)**, deployment branch `main` + tags `v*` |
 | `prod` | writer API key | **required reviewers**, prevent self-review, deployment **tags `v*` only**, wait timer (e.g. 10 min) |
@@ -99,6 +100,26 @@ against mistakes. Writes are protected by these settings, all of which are **req
 
 **Releasing to PROD:** after TEST is signed off, create a release tag (`git tag v2026.12.1 && git push
 origin v2026.12.1`), then run **promote** with *Use workflow from → Tags → v2026.12.1* and target `prod`.
+
+## Drift (`drift.yml`)
+
+Each night, for dev, test and prod, `python tools/migrate.py drift --env <env>` compares live Maximo
+config with the version the ledger recorded there (`applied/<env>/<ID>`). Read-only key, forced
+`MAXIMO_PROTECTED=true`. Per migration:
+
+| State | Meaning | Drift? |
+|---|---|---|
+| `in-sync` | recorded version is current and every config file matches live | no |
+| `drift` | a config file differs from live or is missing there: changed in Maximo outside a migration | **yes** |
+| `pending` | the repo has a newer version than the one recorded (deploy/promote not done yet) — not compared | no |
+| `not-applied` | no record on this environment | no |
+| `error` | a file could not be compared, or the environment was unreachable | job fails |
+
+Only `config:` is compared. `data:` rows are not: users change those records as normal work. One issue
+per environment (`Configuration drift: <env>`, label `drift`) is opened or updated on drift/error and
+closed when the environment is clean again. An environment with no read-only secrets is skipped with a
+notice. Fixing drift: capture a wanted change in a **new** migration (R-08); otherwise re-apply (DEV:
+deploy-dev; TEST/PROD: new migration + promote).
 
 ## Local parity
 

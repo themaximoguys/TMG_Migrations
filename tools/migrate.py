@@ -381,7 +381,13 @@ def main(argv=None) -> int:
     x = sub.add_parser("changed"); x.add_argument("--base", required=True); x.add_argument("--head", default="HEAD")
     x.add_argument("--env", choices=sorted(ENVS), help="only migrations that target this environment")
     x = sub.add_parser("fingerprint"); x.add_argument("id")
+    x = sub.add_parser("drift", help="read-only: live config vs the version the ledger recorded (exit 0 clean, 1 drift, 2 error)")
+    x.add_argument("--env", required=True, choices=sorted(ENVS))
     a = ap.parse_args(argv)
+
+    if a.cmd == "drift":
+        import drift
+        return drift.main(a.env)
 
     if a.cmd in ("status", "gate", "record", "changed", "fingerprint"):
         return _ledger_cmd(a)

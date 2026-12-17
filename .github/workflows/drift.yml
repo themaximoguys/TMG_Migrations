@@ -1,0 +1,130 @@
+# Nightly configuration drift check, read-only. For each environment, compares live Maximo config with
+# the version the ledger recorded there (applied/<env>/<ID>) — see tools/drift.py for what counts.
+# One issue per environment (label "drift"): opened/updated on drift or error, closed when clean.
+# Read-only key (<env>-readonly) and MAXIMO_PROTECTED=true: nothing here can write to Maximo.
+name: drift
+
+on:
+  schedule:
+    - cron: "17 5 * * *"          # 05:17 UTC daily (off the hour: scheduled runs on :00 are often delayed)
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Environment to check
+        type: choice
+        options: [all, dev, test, prod]
+        default: all
+
+permissions:
+  contents: read
+  issues: write
+
+# bash -eo pipefail (GitHub's default is bash -e only): `cmd | tee file` must fail when cmd fails.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  drift:
+    name: drift (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJSON((inputs.target && inputs.target != 'all') && format('["{0}"]', inputs.target) || '["dev","test","prod"]') }}
+    environment: ${{ matrix.env }}-readonly
+    concurrency:
+      group: drift-${{ matrix.env }}
+      cancel-in-progress: true
+    env:
+      MAXIMO_BASE_URL: ${{ secrets.MAXIMO_BASE_URL }}
+      MAXIMO_API_KEY: ${{ secrets.MAXIMO_API_KEY }}
+      MAXIMO_VERIFY_TLS: ${{ vars.MAXIMO_VERIFY_TLS || 'true' }}
+      MAXIMO_PROTECTED: "true"
+      MAXDEV_LICENSE: ${{ secrets.MAXDEV_LICENSE }}
+      TARGET: ${{ matrix.env }}
+    steps:
+      - name: Check read-only secrets
+        id: creds
+        run: |
+          missing=""
+          for v in MAXIMO_BASE_URL MAXIMO_API_KEY MAXDEV_LICENSE; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then
+            echo "::notice::environment '${TARGET}-readonly' has no secrets:$missing — drift check skipped (see docs/CI.md)"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          fetch-depth: 0             # ledger tags
+          fetch-tags: true
+      - uses: actions/setup-python@v5
+        if: steps.creds.outputs.ok == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - if: steps.creds.outputs.ok == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Compare live config with the ledger
+        id: drift
+        if: steps.creds.outputs.ok == 'true'
+        run: |
+          rc=0
+          python tools/migrate.py drift --env "$TARGET" || rc=$?
+          case $rc in 0) s=clean ;; 1) s=drift ;; *) s=error ;; esac
+          echo "status=$s" >> "$GITHUB_OUTPUT"
+          cat ".maxdev/reports/drift.$TARGET.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.drift.outcome != 'skipped'
+        with:
+          name: drift-${{ matrix.env }}
+          path: .maxdev/reports/drift.*
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Open, update or close the drift issue
+        if: steps.drift.outputs.status != ''
+        uses: actions/github-script@v7
+        env:
+          STATUS: ${{ steps.drift.outputs.status }}
+        with:
+          script: |
+            const fs = require('fs');
+            const env = process.env.TARGET, status = process.env.STATUS;
+            const { owner, repo } = context.repo;
+            const title = `Configuration drift: ${env}`;
+            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            let body = fs.readFileSync(`.maxdev/reports/drift.${env}.md`, 'utf8');
+            if (body.length > 60000) body = body.slice(0, 60000) + '\n…truncated — see the run artifact';
+            body += `\n\n<sub>Updated by the [drift workflow](${run}). Closes itself when ${env} is clean again.</sub>\n`;
+            try {
+              await github.rest.issues.createLabel({ owner, repo, name: 'drift', color: 'd93f0b',
+                description: 'Live Maximo config differs from the ledger' });
+            } catch (e) { if (e.status !== 422) throw e; }   // 422 = label exists
+            const open = (await github.paginate(github.rest.issues.listForRepo,
+              { owner, repo, state: 'open', labels: 'drift' })).find(i => i.title === title);
+            if (status === 'clean') {
+              if (open) {
+                await github.rest.issues.createComment({ owner, repo, issue_number: open.number,
+                  body: `✅ ${env} matches the ledger again ([run](${run})). Closing.` });
+                await github.rest.issues.update({ owner, repo, issue_number: open.number, state: 'closed' });
+              }
+              return;
+            }
+            if (open) {
+              await github.rest.issues.update({ owner, repo, issue_number: open.number, body });
+            } else {
+              await github.rest.issues.create({ owner, repo, title, body, labels: ['drift'] });
+            }
+
+      - name: Fail when the environment could not be checked
+        if: steps.drift.outputs.status == 'error'
+        run: |
+          echo "::error::drift check on $TARGET could not compare every file — see the issue and artifact"
+          exit 1
