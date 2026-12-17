@@ -105,6 +105,18 @@ class WorkflowGuardRails(unittest.TestCase):
             for step in job["steps"]:
                 self.assertNotRegex(step.get("run", ""), r"\$\{\{\s*inputs\.(pkgdef|package_id|readme)")
 
+    def test_release_is_offline(self):
+        """release.yml writes only the GitHub release: no Environment, no Maximo secrets, no apply/record/push."""
+        doc = load("release.yml")
+        self.assertEqual(doc["permissions"], {"contents": "write"})
+        self.assertEqual(doc["on"]["push"], {"tags": ["v[0-9]*"]})
+        text = (WF / "release.yml").read_text(encoding="utf-8")
+        for word in ("secrets.", "environment:", "MAXIMO_", "--apply", " apply ", " record ", "git push", "git tag"):
+            self.assertNotIn(word, text)
+        for job in doc["jobs"].values():
+            for step in job["steps"]:
+                self.assertNotRegex(step.get("run", ""), r"\$\{\{\s*(inputs\.|github\.ref)")
+
 
 if __name__ == "__main__":
     unittest.main()

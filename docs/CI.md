@@ -11,6 +11,7 @@
 | `plan.yml` | every PR, manual | `dev-readonly` environment | read-only dry run vs DEV for the migrations the PR touches (none → passes), PR comment |
 | `drift.yml` | nightly 05:17 UTC, manual (env) | `<env>-readonly` | live config vs ledger per environment; `drift` issue opened/updated/closed (see below) |
 | `dm-package.yml` | manual (pkgdef, create, package id) | `dev` (create), `dev-readonly` (download) | Migration Manager package from DEV → verified zip artifact (see below) |
+| `release.yml` | push of a `v…` tag, manual (tag) | none | GitHub release with notes: migrations in the release + PROD readiness (see below) |
 
 `plan.yml` uses `pull_request` (not `pull_request_target`), so forks never get secrets, and it forces
 `MAXIMO_PROTECTED=true`, so the engine refuses any write even if a command asked for one.
@@ -101,6 +102,23 @@ against mistakes. Writes are protected by these settings, all of which are **req
 
 **Releasing to PROD:** after TEST is signed off, create a release tag (`git tag v2026.12.1 && git push
 origin v2026.12.1`), then run **promote** with *Use workflow from → Tags → v2026.12.1* and target `prod`.
+
+## Release notes (`release.yml`)
+
+Pushing a `v…` tag creates a GitHub release for it. Its notes
+(`python tools/migrate.py release-notes <tag>`, offline, on a checkout of the tag) list:
+
+- the migrations whose inputs changed since the previous `v…` tag that is an ancestor of this one
+  (the first release lists every migration);
+- per migration: title, ticket, fingerprint, ledger state on dev/test/prod (`current`, `OUTDATED`, `-`)
+  and what the PROD gate would decide now. `BLOCK` (for example *not applied to test yet*) means
+  promote will refuse it: fix that before promoting;
+- manual steps and rollback.
+
+The states are a snapshot from when the notes were made. To refresh them after promoting, run
+**release** manually with the tag: the existing release is edited, not duplicated. The workflow holds no
+Maximo secrets and no GitHub Environment; its only write is the release (`contents: write`). Spec text is
+escaped, and `@handles` are put in code so the notes never notify anyone.
 
 ## Drift (`drift.yml`)
 

@@ -15,6 +15,7 @@
     python3 tools/migrate.py record ID --env test        tag a successful apply (CI pushes the tag)
     python3 tools/migrate.py changed --base SHA [--env dev]   migrations whose inputs changed
     python3 tools/migrate.py fingerprint ID
+    python3 tools/migrate.py release-notes v2026.12.1             markdown for a release tag (on its checkout)
 
 Every Maximo call goes through the vendored maxdev engine, i.e. Maximo's REST API
 (/maximo/api/os/...). No database access. Order inside a migration is fixed:
@@ -388,7 +389,14 @@ def main(argv=None) -> int:
     x.add_argument("package_id", nargs="?", help="download: package id (digits)")
     x.add_argument("--readme", default=""); x.add_argument("--apply", action="store_true")
     x.add_argument("--env", required=True, choices=sorted(ENVS))
+    x = sub.add_parser("release-notes", help="offline: markdown notes for a v… tag (run on a checkout of that tag)")
+    x.add_argument("tag"); x.add_argument("--prev", help="previous release tag (default: newest v… before TAG)")
+    x.add_argument("--out", help="write to this file instead of stdout")
     a = ap.parse_args(argv)
+
+    if a.cmd == "release-notes":
+        import release
+        return release.main(a.tag, a.prev, a.out)
 
     if a.cmd == "dm-package":
         import dm_package

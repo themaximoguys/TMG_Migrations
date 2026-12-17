@@ -1,0 +1,61 @@
+# Release notes for a release tag (v…): which migrations changed since the previous release, their
+# ledger state on dev/test/prod and what the PROD gate would decide (tools/release.py).
+# Offline: no GitHub Environment, no Maximo secrets, nothing is applied. Promotion to PROD stays a
+# separate, manual promote run from the same tag. Re-run (or run manually with the tag) to refresh
+# the states after promoting; the existing release is edited, never duplicated.
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to (re)write notes for, e.g. v2026.12.1
+        required: true
+
+permissions:
+  contents: write          # create/edit the GitHub release; no other write
+
+# bash -eo pipefail (GitHub's default is bash -e only)
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Check tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9][0-9A-Za-z._-]{0,40}$ ]] || { echo "::error::not a release tag: '$TAG'"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0          # previous release tag + its diff
+          fetch-tags: true        # ledger tags applied/<env>/<ID>
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Write release notes
+        run: |
+          python tools/migrate.py release-notes "$TAG" --out release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md
+          fi

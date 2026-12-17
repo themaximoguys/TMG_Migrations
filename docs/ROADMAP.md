@@ -18,5 +18,7 @@ tests against a fake Manage API, docs, example migration. Environment bootstrap 
   ledger recorded (`migrate.py drift`); one `drift` issue per environment, opened/updated/closed.
 - ✅ `dm-package.yml` (2026-12-17): manual Migration Manager package create on DEV (ticked = write) and
   read-only download as a verified zip artifact (`migrate.py dm-package`). Not yet run on a real tenant.
-- `release.yml`: tag → release notes listing the migrations included.
+- ✅ `release.yml` (2026-12-17): a `v…` tag creates a GitHub release; its notes list the migrations changed
+  since the previous release, their dev/test/prod state and the PROD gate decision (`migrate.py release-notes`).
+  Offline, no secrets.
 - Slack/Teams notification on promotion.
