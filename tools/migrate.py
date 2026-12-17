@@ -383,8 +383,18 @@ def main(argv=None) -> int:
     x = sub.add_parser("fingerprint"); x.add_argument("id")
     x = sub.add_parser("drift", help="read-only: live config vs the version the ledger recorded (exit 0 clean, 1 drift, 2 error)")
     x.add_argument("--env", required=True, choices=sorted(ENVS))
+    x = sub.add_parser("dm-package", help="Migration Manager: create (writes, needs --apply) or download (read-only) a package")
+    x.add_argument("action", choices=["create", "download"]); x.add_argument("pkgdef")
+    x.add_argument("package_id", nargs="?", help="download: package id (digits)")
+    x.add_argument("--readme", default=""); x.add_argument("--apply", action="store_true")
+    x.add_argument("--env", required=True, choices=sorted(ENVS))
     a = ap.parse_args(argv)
 
+    if a.cmd == "dm-package":
+        import dm_package
+        if a.action == "download" and not a.package_id:
+            print("dm-package download needs PACKAGE_ID"); return 2
+        return dm_package.main(a)
     if a.cmd == "drift":
         import drift
         return drift.main(a.env)

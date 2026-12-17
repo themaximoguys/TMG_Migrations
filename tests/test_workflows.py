@@ -54,7 +54,7 @@ class WorkflowGuardRails(unittest.TestCase):
                     self.assertEqual(group, want)
                     self.assertFalse((job.get("concurrency") or doc.get("concurrency"))["cancel-in-progress"])
                 found.add(f.name)
-        self.assertEqual(found, {"bootstrap.yml", "deploy-dev.yml", "promote.yml"})
+        self.assertEqual(found, {"bootstrap.yml", "deploy-dev.yml", "promote.yml", "dm-package.yml"})
 
     def test_deploy_dev_reconciles_through_the_ledger(self):
         """A pending deploy-dev run can be cancelled by a newer one, so a run must not only deploy
@@ -93,6 +93,17 @@ class WorkflowGuardRails(unittest.TestCase):
         runs = "\n".join(s.get("run", "") for s in job["steps"])
         for word in ("--apply", "--yes", " apply ", "record", "git push"):
             self.assertNotIn(word, runs)
+
+    def test_dm_package_download_is_read_only_and_create_needs_the_tick(self):
+        doc = load("dm-package.yml")
+        dl, cr = doc["jobs"]["download"], doc["jobs"]["create"]
+        self.assertEqual((dl["environment"], dl["env"]["MAXIMO_PROTECTED"]), ("dev-readonly", "true"))
+        self.assertNotIn("--apply", "\n".join(s.get("run", "") for s in dl["steps"]))
+        self.assertEqual((cr["environment"], cr["if"]), ("dev", "inputs.create"))
+        self.assertEqual(doc["permissions"], {"contents": "read"})
+        for job in doc["jobs"].values():          # inputs reach shell only through env, never ${{ }} in run
+            for step in job["steps"]:
+                self.assertNotRegex(step.get("run", ""), r"\$\{\{\s*inputs\.(pkgdef|package_id|readme)")
 
 
 if __name__ == "__main__":

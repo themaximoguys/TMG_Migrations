@@ -10,6 +10,7 @@
 | `promote.yml` | manual (migration, target) | `<target>-readonly`, then `<target>` | gate → plan → approval → apply → tag |
 | `plan.yml` | every PR, manual | `dev-readonly` environment | read-only dry run vs DEV for the migrations the PR touches (none → passes), PR comment |
 | `drift.yml` | nightly 05:17 UTC, manual (env) | `<env>-readonly` | live config vs ledger per environment; `drift` issue opened/updated/closed (see below) |
+| `dm-package.yml` | manual (pkgdef, create, package id) | `dev` (create), `dev-readonly` (download) | Migration Manager package from DEV → verified zip artifact (see below) |
 
 `plan.yml` uses `pull_request` (not `pull_request_target`), so forks never get secrets, and it forces
 `MAXIMO_PROTECTED=true`, so the engine refuses any write even if a command asked for one.
@@ -122,6 +123,20 @@ states only; diffs and (redacted) error details are only in the `drift-<env>` ar
 because issues are permanent and e-mailed and live config can hold sensitive values. An environment
 with no read-only secrets is skipped with a notice. Fixing drift: capture a wanted change in a **new** migration (R-08); otherwise re-apply (DEV:
 deploy-dev; TEST/PROD: new migration + promote).
+
+## Migration Manager packages (`dm-package.yml`)
+
+For areas REST cannot reach (R-17). Source is DEV only (DEV-only decision). Two steps, because the
+`dm create` response has **not yet been seen from a real tenant** (upstream `docs/COVERAGE.md`), so the
+workflow does not guess where the package id is:
+
+1. Run **dm-package** with the package definition and *create* ticked. This **writes to DEV** (queues on
+   the `maximo-dev` lock). The redacted response is in the `dm-create-<PKGDEF>` artifact.
+2. Run it again with the package id (from that response or Maximo's Migration Manager app), *create*
+   unticked. Read-only: the zip is checked (readable, not empty) and uploaded as `dm-<PKGDEF>-<ID>` with
+   its sha256 and entry list.
+3. Put the zip in `migrations/<ID>/packages/`, reference it with `dm:`, open a PR. It is then planned,
+   deployed and promoted like any migration. This workflow never uploads or deploys a package.
 
 ## Local parity
 

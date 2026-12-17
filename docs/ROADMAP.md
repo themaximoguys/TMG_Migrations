@@ -16,6 +16,7 @@ tests against a fake Manage API, docs, example migration. Environment bootstrap 
 ## Phase 3 — operations
 - ✅ `drift.yml` (2026-12-17): nightly read-only check per environment of live config vs the version the
   ledger recorded (`migrate.py drift`); one `drift` issue per environment, opened/updated/closed.
-- `dm-package.yml`: manual Migration Manager package create + download as an artifact.
+- ✅ `dm-package.yml` (2026-12-17): manual Migration Manager package create on DEV (ticked = write) and
+  read-only download as a verified zip artifact (`migrate.py dm-package`). Not yet run on a real tenant.
 - `release.yml`: tag → release notes listing the migrations included.
 - Slack/Teams notification on promotion.

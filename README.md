@@ -36,7 +36,8 @@ Every Maximo call goes through Maximo's REST API (`/maximo/api/os/...`) via the 
 | `deploy-dev.yml` | on merge to `main`: every migration targeting dev → gate (skips what DEV already has at this fingerprint), plan, apply, tag `applied/dev/<ID>` | DEV writes |
 | `promote.yml` | manual (migration, target): gate → read-only plan → **reviewer approval** → apply → tag `applied/<env>/<ID>`. PROD only from a `v…` release tag | Gated writes |
 | `drift.yml` | nightly + manual, per environment: live config vs the version the ledger recorded there; one `drift` issue per environment, opened/updated/closed automatically | Read-only (forced `MAXIMO_PROTECTED=true`) |
-| Phase 3 (rest) | DM packaging, release notes, notifications | See [docs/ROADMAP.md](docs/ROADMAP.md) |
+| `dm-package.yml` | manual: create a Migration Manager package on DEV (only if ticked — writes) and/or download one as a verified zip artifact (read-only) | DEV writes on create only |
+| Phase 3 (rest) | release notes, notifications | See [docs/ROADMAP.md](docs/ROADMAP.md) |
 
 ### Ledger
 
@@ -56,13 +57,14 @@ migrations/
     data/locations.csv            data rows (CSV or JSON), keyed upsert
 src/                              Maximo artifacts, one file per record (same layers as TMG_Max_Dev)
 maxdev/                           vendored engine (maxdev/ENGINE_VERSION; refresh with tools/sync_engine.sh)
-tools/migrate.py                  list | validate | preflight | bootstrap | plan | apply | status | gate | record | changed | drift
+tools/migrate.py                  list | validate | preflight | bootstrap | plan | apply | status | gate | record | changed | drift | dm-package
 tools/setup.sh                    developer bootstrap for a fresh clone
 docs/RULES.md                     development and migration rules (R-01…R-24)
 tests/                            offline + end-to-end tests
 tools/ledger.py                   fingerprints, applied/<env>/<ID> tags, promotion gate
 tools/drift.py                    read-only drift check: live config vs ledger (migrate.py drift)
-.github/workflows/                ci.yml, plan.yml, bootstrap.yml, deploy-dev.yml, promote.yml, drift.yml
+tools/dm_package.py               Migration Manager package create (DEV write) / verified download
+.github/workflows/                ci.yml, plan.yml, bootstrap.yml, deploy-dev.yml, promote.yml, drift.yml, dm-package.yml
 docs/                             CI setup, writing migrations, roadmap
 ```
 
