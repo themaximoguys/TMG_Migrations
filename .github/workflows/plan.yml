@@ -39,10 +39,10 @@ jobs:
       MAXIMO_PROTECTED: "true"
       MAXDEV_LICENSE: ${{ secrets.MAXDEV_LICENSE }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -101,7 +101,7 @@ jobs:
 
       - name: Upload plan reports
         if: always() && steps.run.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: plan-reports
           path: |
@@ -112,7 +112,7 @@ jobs:
 
       - name: Comment plan on the pull request
         if: always() && github.event_name == 'pull_request' && steps.run.outcome != 'skipped'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           OUTCOME: ${{ steps.run.outcome }}
         with:
