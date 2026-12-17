@@ -20,7 +20,7 @@
      user), `MAXDEV_LICENSE` (licence key text).
    - Variable (optional): `MAXIMO_VERIFY_TLS=false` only for lab clusters with self-signed certs.
    For bootstrap, also create `test-readonly` / `prod-readonly` (read-only keys) and `dev` / `test` /
-   `prod` (writer keys, **required reviewers**; prod: 2 reviewers, deployment branch `main` only).
+   `prod` (writer keys, **required reviewers**; prod: deployment tags `v*` only).
 2. **Branch protection on `main`**: require PRs, 1+ approval, CODEOWNERS review, and status checks
    `tests (py3.10)`, `tests (py3.12)`, `validate migrations`, `lint workflows`, `secret scan`, `plan`.
    Disallow force pushes.
@@ -40,7 +40,30 @@ so the repo works before credentials exist.
 | `test-readonly`, `prod-readonly` | read-only API key | deployment branch `main` + tags `v*` (prod-readonly: tags `v*` only) |
 | `dev` | writer API key | deployment branch `main` only; reviewers optional |
 | `test` | writer API key | **required reviewers (1+)**, deployment branch `main` + tags `v*` |
-| `prod` | writer API key | **required reviewers (2)**, prevent self-review, deployment **tags `v*` only**, wait timer (e.g. 10 min) |
+| `prod` | writer API key | **required reviewers**, prevent self-review, deployment **tags `v*` only**, wait timer (e.g. 10 min) |
+
+GitHub environment approval needs **one** approval from the listed reviewers (up to 6 people/teams);
+it has no "two approvals" setting. For a second pair of eyes on PROD, list only people who did not
+author the migration and turn on *prevent self-review*.
+
+### Current state of `themaximoguys/TMG_Migrations` (checked 2026-12-14)
+
+The repo is private under a **personal account on the Free plan**. GitHub accepted:
+
+- all six environments, with the deployment branch/tag rules in the table above (**in place**);
+- environment secrets (to be added by the owner).
+
+GitHub **refused** on this plan: required reviewers and wait timers ("billing plan does not support"),
+rulesets and branch protection ("Upgrade to GitHub Pro or make this repository public").
+So today **nothing waits for approval**: anyone who can start `promote` deploys. Until the plan
+changes, either keep writer secrets out of `test`/`prod`, or accept that starting the workflow is
+the approval. Options: GitHub Pro on the account (rulesets and branch protection), or move the repo
+to an organisation on a plan that offers required reviewers for private repositories, then apply
+the settings in this file.
+
+**Decision (2026-12-14): DEV-only until the plan is upgraded.** Writer secrets go only into `dev`.
+`test` and `prod` get no writer secrets, so `promote` stops at the read-only plan until approvals
+can be enforced.
 
 Each environment needs `MAXIMO_BASE_URL`, `MAXIMO_API_KEY`, `MAXDEV_LICENSE`. Use a different
 integration user per environment; never reuse a PROD key elsewhere.
