@@ -117,8 +117,10 @@ config with the version the ledger recorded there (`applied/<env>/<ID>`). Read-o
 
 Only `config:` is compared. `data:` rows are not: users change those records as normal work. One issue
 per environment (`Configuration drift: <env>`, label `drift`) is opened or updated on drift/error and
-closed when the environment is clean again. An environment with no read-only secrets is skipped with a
-notice. Fixing drift: capture a wanted change in a **new** migration (R-08); otherwise re-apply (DEV:
+closed when the environment is clean again. The issue and job summary list migrations, files and
+states only; diffs and (redacted) error details are only in the `drift-<env>` artifact, kept 30 days,
+because issues are permanent and e-mailed and live config can hold sensitive values. An environment
+with no read-only secrets is skipped with a notice. Fixing drift: capture a wanted change in a **new** migration (R-08); otherwise re-apply (DEV:
 deploy-dev; TEST/PROD: new migration + promote).
 
 ## Local parity
