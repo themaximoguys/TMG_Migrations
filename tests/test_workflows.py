@@ -139,6 +139,10 @@ class WorkflowGuardRails(unittest.TestCase):
                        if "github.token" in str(s.get("env", {})) or "secrets.GITHUB_TOKEN" in str(s.get("env", {}))]
         self.assertEqual(token_steps, ["Commit and push branch", "Open or update draft PR"])
         self.assertIn('[ "$GITHUB_REF" = refs/heads/main ]', text)
+        # branch data may not hold symlinks/submodules (they could redirect writes outside src/, migrations/)
+        self.assertIn('$1 == "120000" || $1 == "160000"', text)
+        self.assertNotIn("rsync -a", text)
+        self.assertEqual(text.count("--no-links"), 2)
         names = [s.get("name", "") for s in job["steps"]]
         self.assertLess(names.index("Secret scan before commit"), names.index("Commit and push branch"))
         self.assertTrue(any("MAXIMO_API_KEY" in r and "exit 1" in r for r in runs[:2]), "missing an early secrets check")

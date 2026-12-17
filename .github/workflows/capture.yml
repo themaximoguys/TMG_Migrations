@@ -78,8 +78,13 @@ jobs:
         run: |
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
             git fetch -q origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+            # data only: regular files and folders. A symlink (120000) or submodule (160000) could point
+            # extract/rsync outside src/ and migrations/, so refuse them
+            bad=$(git ls-tree -r --full-tree "origin/$BRANCH" -- src migrations | awk '$1 == "120000" || $1 == "160000" {print $4}')
+            if [ -n "$bad" ]; then echo "::error::branch $BRANCH holds symlinks/submodules, refusing: $bad"; exit 1; fi
             git rm -rq --cached -- src migrations && rm -rf src migrations
             git checkout "origin/$BRANCH" -- src migrations
+            [ -z "$(find src migrations -type l -print -quit)" ] || { echo "::error::symlink in branch data"; exit 1; }
             echo "ref=origin/$BRANCH" >> "$GITHUB_OUTPUT"
           else
             echo "ref=origin/main" >> "$GITHUB_OUTPUT"
@@ -106,9 +111,11 @@ jobs:
           # build the commit in a separate worktree of the branch (or main): only src/ and this
           # migration's folder are copied in; git only, no repo code runs here
           git worktree add -q --detach "$RUNNER_TEMP/out" "$BASE"
-          rsync -a --delete src/ "$RUNNER_TEMP/out/src/"
+          rsync -rt --no-links --delete src/ "$RUNNER_TEMP/out/src/"
+          if [ ! -d "migrations/$MID" ] || [ -L "migrations/$MID" ]; then echo "::error::migrations/$MID is not a folder"; exit 1; fi
+          [ -z "$(find src "migrations/$MID" -type l -print -quit)" ] || { echo "::error::symlink in captured data"; exit 1; }
           mkdir -p "$RUNNER_TEMP/out/migrations/$MID"
-          rsync -a --delete "migrations/$MID/" "$RUNNER_TEMP/out/migrations/$MID/"
+          rsync -rt --no-links --delete "migrations/$MID/" "$RUNNER_TEMP/out/migrations/$MID/"
           cd "$RUNNER_TEMP/out"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
