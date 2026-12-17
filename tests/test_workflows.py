@@ -128,7 +128,17 @@ class WorkflowGuardRails(unittest.TestCase):
         text = "\n".join(runs)
         for word in ("--apply", "--yes", " record ", "--force", "push -f", "git tag", "push origin main"):
             self.assertNotIn(word, text)
-        self.assertIn('git push origin "HEAD:refs/heads/$BRANCH"', text)
+        self.assertIn('push origin "HEAD:refs/heads/$BRANCH"', text)
+        # branch content is data only: code from main, no credentials until the push step
+        co = next(s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout"))
+        self.assertEqual((co["with"]["ref"], co["with"]["persist-credentials"]), ("main", False))
+        self.assertNotIn("git checkout -B", text)
+        self.assertNotRegex(text, r"git checkout [^\n]*\$BRANCH\"?\s*$")
+        self.assertIn('git checkout "origin/$BRANCH" -- src migrations', text)
+        token_steps = [s.get("name") for s in job["steps"]
+                       if "github.token" in str(s.get("env", {})) or "secrets.GITHUB_TOKEN" in str(s.get("env", {}))]
+        self.assertEqual(token_steps, ["Commit and push branch", "Open or update draft PR"])
+        self.assertIn('[ "$GITHUB_REF" = refs/heads/main ]', text)
         names = [s.get("name", "") for s in job["steps"]]
         self.assertLess(names.index("Secret scan before commit"), names.index("Commit and push branch"))
         self.assertTrue(any("MAXIMO_API_KEY" in r and "exit 1" in r for r in runs[:2]), "missing an early secrets check")

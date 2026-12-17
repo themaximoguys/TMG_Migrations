@@ -3,6 +3,8 @@
 #   2. a new migration gets migrations/<ID>/migration.yaml with TODOs; an existing one is never rewritten;
 #   3. gitleaks scans the result BEFORE anything is committed;
 #   4. one commit on branch migration/<ID> (never main, never force) and a draft PR into main.
+# Code always runs from main; the branch is read as data only (src/, migrations/), and only the push
+# and PR steps get the token.
 # A PR opened with the workflow token does not start other workflows: push a commit to the branch
 # (e.g. filling in the TODOs) and ci + plan run as for any PR.
 name: capture
@@ -59,18 +61,28 @@ jobs:
         run: |
           [[ "$MID" =~ ^MIG-[0-9]{4}(-[A-Z0-9-]+)?$ ]] || { echo "::error::bad migration id"; exit 1; }
           [ -n "$ITEMS" ] || { echo "::error::no items"; exit 1; }
+      - name: Run from main only
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::run capture from main (Use workflow from: main)"; exit 1; }
+      # Trusted code: tools/, maxdev/ and requirements.txt always come from main. The migration branch is
+      # only DATA (src/, migrations/): nothing from it is executed, so a commit pushed to migration/<ID>
+      # cannot run code with the dev-readonly secrets or the write token.
       - uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
           fetch-tags: true       # ledger tags: capture refuses a migration already on TEST/PROD (R-08)
-      - name: Use branch migration/<ID>
+          persist-credentials: false   # the token is handed only to the push step below
+      - name: Load branch data (src/, migrations/) if migration/<ID> exists
+        id: base
         run: |
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
-            git fetch origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
-            git checkout -B "$BRANCH" "origin/$BRANCH"
+            git fetch -q origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+            git rm -rq --cached -- src migrations && rm -rf src migrations
+            git checkout "origin/$BRANCH" -- src migrations
+            echo "ref=origin/$BRANCH" >> "$GITHUB_OUTPUT"
           else
-            git checkout -b "$BRANCH"
+            echo "ref=origin/main" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-python@v7
         with:
@@ -87,15 +99,27 @@ jobs:
           rm -f gitleaks
       - name: Commit and push branch
         id: push
+        env:
+          BASE: ${{ steps.base.outputs.ref }}
+          PUSH_TOKEN: ${{ github.token }}
         run: |
+          # build the commit in a separate worktree of the branch (or main): only src/ and this
+          # migration's folder are copied in; git only, no repo code runs here
+          git worktree add -q --detach "$RUNNER_TEMP/out" "$BASE"
+          rsync -a --delete src/ "$RUNNER_TEMP/out/src/"
+          mkdir -p "$RUNNER_TEMP/out/migrations/$MID"
+          rsync -a --delete "migrations/$MID/" "$RUNNER_TEMP/out/migrations/$MID/"
+          cd "$RUNNER_TEMP/out"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- src "migrations/$MID"
+          git add -A -- src "migrations/$MID"
           if git diff --cached --quiet; then
             echo "::notice::nothing changed: DEV matches the branch"; echo "pushed=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           git commit -q -m "capture($MID): from DEV" -m "Items: $ITEMS" -m "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          git push origin "HEAD:refs/heads/$BRANCH"
+          auth=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin "HEAD:refs/heads/$BRANCH"
           echo "pushed=true" >> "$GITHUB_OUTPUT"
       - name: Open or update draft PR
         if: steps.push.outputs.pushed == 'true'

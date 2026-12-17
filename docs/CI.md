@@ -118,6 +118,12 @@ Starts a migration from what is already built in DEV. Inputs: the migration id a
 4. commits to branch `migration/<ID>` (created from `main`, or continued if it exists; never `main`, never
    forced) and opens a draft PR into `main`, or comments on the open one.
 
+**Trust:** the code that runs (`tools/`, `maxdev/`, `requirements.txt`) always comes from `main`; the
+branch is read as data only (`src/`, `migrations/`), and the commit is built in a separate worktree. Only the
+push and PR steps get the token (`persist-credentials: false`). The run is refused unless started from `main`.
+Note: `dev-readonly` must accept PR refs for `plan`, so its key must really be **read-only** in Maximo:
+`MAXIMO_PROTECTED` is a guard in our code, not a permission.
+
 A PR opened with the workflow token does not start other workflows (GitHub rule). Fill in the `TODO`s and
 push: that commit starts `ci` and `plan` as for any PR. Review the extracted files before marking the PR
 ready; remove fields you do not mean to move.
