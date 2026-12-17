@@ -1,4 +1,4 @@
 requests>=2.31
 PyYAML>=6.0
 mcp>=1.2
-cryptography>=41
+cryptography>=51.0.1
