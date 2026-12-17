@@ -117,6 +117,24 @@ class WorkflowGuardRails(unittest.TestCase):
             for step in job["steps"]:
                 self.assertNotRegex(step.get("run", ""), r"\$\{\{\s*(inputs\.|github\.ref)")
 
+    def test_capture_reads_dev_and_pushes_only_its_branch(self):
+        """capture.yml: read-only DEV key, secret scan before commit, push only to migration/<ID>, never force."""
+        doc = load("capture.yml")
+        self.assertEqual(doc["permissions"], {"contents": "write", "pull-requests": "write"})
+        job = doc["jobs"]["capture"]
+        self.assertEqual((job["environment"], job["env"]["MAXIMO_PROTECTED"]), ("dev-readonly", "true"))
+        self.assertEqual(job["env"]["BRANCH"], "migration/${{ inputs.migration }}")
+        runs = [s.get("run", "") for s in job["steps"]]
+        text = "\n".join(runs)
+        for word in ("--apply", "--yes", " record ", "--force", "push -f", "git tag", "push origin main"):
+            self.assertNotIn(word, text)
+        self.assertIn('git push origin "HEAD:refs/heads/$BRANCH"', text)
+        names = [s.get("name", "") for s in job["steps"]]
+        self.assertLess(names.index("Secret scan before commit"), names.index("Commit and push branch"))
+        self.assertTrue(any("MAXIMO_API_KEY" in r and "exit 1" in r for r in runs[:2]), "missing an early secrets check")
+        for step in job["steps"]:
+            self.assertNotRegex(step.get("run", ""), r"\$\{\{\s*(inputs\.|github\.actor)")
+
 
 if __name__ == "__main__":
     unittest.main()

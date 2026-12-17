@@ -1,0 +1,113 @@
+# Capture configuration from DEV into a migration branch (tools/capture.py). Read-only on Maximo.
+#   1. `maxdev extract` (GET only, dev-readonly key, MAXIMO_PROTECTED=true) writes the items into src/;
+#   2. a new migration gets migrations/<ID>/migration.yaml with TODOs; an existing one is never rewritten;
+#   3. gitleaks scans the result BEFORE anything is committed;
+#   4. one commit on branch migration/<ID> (never main, never force) and a draft PR into main.
+# A PR opened with the workflow token does not start other workflows: push a commit to the branch
+# (e.g. filling in the TODOs) and ci + plan run as for any PR.
+name: capture
+
+on:
+  workflow_dispatch:
+    inputs:
+      migration:
+        description: "Migration id, e.g. MIG-0002-NEW-DOMAIN (new or existing, not yet on TEST/PROD)"
+        required: true
+      items:
+        description: "type:NAME[,NAME] separated by spaces, e.g. domain:TMGPRIORITY autoscript:WO.SAVE (see maxdev types)"
+        required: true
+
+permissions:
+  contents: write          # push branch migration/<ID>
+  pull-requests: write     # open the draft PR
+
+# bash -eo pipefail (GitHub's default is bash -e only)
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: capture-${{ inputs.migration }}
+  cancel-in-progress: false
+
+env:
+  MID: ${{ inputs.migration }}
+  ITEMS: ${{ inputs.items }}
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: dev-readonly
+    env:
+      MAXIMO_BASE_URL: ${{ secrets.MAXIMO_BASE_URL }}
+      MAXIMO_API_KEY: ${{ secrets.MAXIMO_API_KEY }}
+      MAXIMO_VERIFY_TLS: ${{ vars.MAXIMO_VERIFY_TLS || 'true' }}
+      MAXIMO_PROTECTED: "true"            # engine refuses every write, whatever is asked
+      MAXDEV_LICENSE: ${{ secrets.MAXDEV_LICENSE }}
+      OWNER: ${{ github.actor }}
+      BRANCH: migration/${{ inputs.migration }}
+    steps:
+      - name: Check read-only secrets
+        run: |
+          missing=""
+          for v in MAXIMO_BASE_URL MAXIMO_API_KEY MAXDEV_LICENSE; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then
+            echo "::error::environment 'dev-readonly' is missing secrets:$missing (see docs/CI.md)"; exit 1
+          fi
+      - name: Check inputs
+        run: |
+          [[ "$MID" =~ ^MIG-[0-9]{4}(-[A-Z0-9-]+)?$ ]] || { echo "::error::bad migration id"; exit 1; }
+          [ -n "$ITEMS" ] || { echo "::error::no items"; exit 1; }
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true       # ledger tags: capture refuses a migration already on TEST/PROD (R-08)
+      - name: Use branch migration/<ID>
+        run: |
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            git fetch origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+            git checkout -B "$BRANCH" "origin/$BRANCH"
+          else
+            git checkout -b "$BRANCH"
+          fi
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Capture from DEV (read-only)
+        run: python tools/migrate.py capture "$MID" "$ITEMS" --owner "$OWNER" --summary capture.md
+      - name: Secret scan before commit
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar -xz gitleaks
+          ./gitleaks dir --redact --verbose --exit-code 1 src
+          ./gitleaks dir --redact --verbose --exit-code 1 "migrations/$MID"
+          rm -f gitleaks
+      - name: Commit and push branch
+        id: push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- src "migrations/$MID"
+          if git diff --cached --quiet; then
+            echo "::notice::nothing changed: DEV matches the branch"; echo "pushed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git commit -q -m "capture($MID): from DEV" -m "Items: $ITEMS" -m "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          git push origin "HEAD:refs/heads/$BRANCH"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      - name: Open or update draft PR
+        if: steps.push.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh pr list --head "$BRANCH" --state open --json number --jq 'length')
+          if [ "$n" = 0 ]; then
+            gh pr create --draft --base main --head "$BRANCH" --title "$MID: captured from DEV" --body-file capture.md
+          else
+            gh pr comment "$BRANCH" --body-file capture.md
+          fi
+      - name: Summary
+        if: always()
+        run: '[ ! -f capture.md ] || cat capture.md >> "$GITHUB_STEP_SUMMARY"'

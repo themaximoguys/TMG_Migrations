@@ -12,6 +12,7 @@
 | `drift.yml` | nightly 05:17 UTC, manual (env) | `<env>-readonly` | live config vs ledger per environment; `drift` issue opened/updated/closed (see below) |
 | `dm-package.yml` | manual (pkgdef, create, package id) | `dev` (create), `dev-readonly` (download) | Migration Manager package from DEV → verified zip artifact (see below) |
 | `release.yml` | push of a `v…` tag, manual (tag) | none | GitHub release with notes: migrations in the release + PROD readiness (see below) |
+| `capture.yml` | manual (migration, items) | `dev-readonly` | DEV config → `src/` + spec on branch `migration/<ID>`, draft PR (see below) |
 
 `plan.yml` uses `pull_request` (not `pull_request_target`), so forks never get secrets, and it forces
 `MAXIMO_PROTECTED=true`, so the engine refuses any write even if a command asked for one.
@@ -102,6 +103,24 @@ against mistakes. Writes are protected by these settings, all of which are **req
 
 **Releasing to PROD:** after TEST is signed off, create a release tag (`git tag v2026.12.1 && git push
 origin v2026.12.1`), then run **promote** with *Use workflow from → Tags → v2026.12.1* and target `prod`.
+
+## Capture from DEV (`capture.yml`)
+
+Starts a migration from what is already built in DEV. Inputs: the migration id and the items, as
+`type:NAME[,NAME]` separated by spaces (types from `maxdev types`, at most 40 names, R-07). The job:
+
+1. extracts each item with `maxdev extract` using the **read-only** key (`dev-readonly`,
+   `MAXIMO_PROTECTED=true`); a name not found on DEV fails the run;
+2. new migration: writes `migrations/<ID>/migration.yaml` with the items as `config:` and `TODO`s for title,
+   ticket, manual steps and rollback. Existing migration: the spec is **never rewritten**; items it does not
+   list yet are named in the PR. A migration already applied to TEST or PROD is refused (R-08);
+3. runs gitleaks on `src/` and the migration folder **before** committing;
+4. commits to branch `migration/<ID>` (created from `main`, or continued if it exists; never `main`, never
+   forced) and opens a draft PR into `main`, or comments on the open one.
+
+A PR opened with the workflow token does not start other workflows (GitHub rule). Fill in the `TODO`s and
+push: that commit starts `ci` and `plan` as for any PR. Review the extracted files before marking the PR
+ready; remove fields you do not mean to move.
 
 ## Release notes (`release.yml`)
 

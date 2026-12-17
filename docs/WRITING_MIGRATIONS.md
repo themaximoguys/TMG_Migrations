@@ -3,6 +3,11 @@
 Read [RULES.md](RULES.md) first. The target environment must be bootstrapped
 (`migrate.py bootstrap` / `preflight`) before a plan can pass.
 
+**Shortcut for config:** run the **capture** workflow (migration id + items such as
+`domain:TMGPRIORITY autoscript:WO.SAVE`). It extracts the items read-only from DEV, writes the spec for a new
+migration, and opens a draft PR from branch `migration/<ID>`; continue at step 3 on that branch, and push a
+commit so `ci` and `plan` run (see [CI.md](CI.md)). Locally: `python3 tools/migrate.py capture ID "ITEMS"`.
+
 1. `cp -r migrations/_TEMPLATE migrations/MIG-0042-WO-EMAIL`. The folder name must match
    `MIG-NNNN[-UPPER-CASE-NAME]`, and `id:` must equal it.
 2. Put Maximo artifacts under `src/` (extract them from DEV with

@@ -21,4 +21,6 @@ tests against a fake Manage API, docs, example migration. Environment bootstrap 
 - ✅ `release.yml` (2026-12-17): a `v…` tag creates a GitHub release; its notes list the migrations changed
   since the previous release, their dev/test/prod state and the PROD gate decision (`migrate.py release-notes`).
   Offline, no secrets.
+- ✅ `capture.yml` (2026-12-17): manual read-only extract of config from DEV into `src/` + migration spec on
+  branch `migration/<ID>`, gitleaks before commit, draft PR (`migrate.py capture`). Not yet run on a real tenant.
 - Slack/Teams notification on promotion.

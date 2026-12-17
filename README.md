@@ -38,6 +38,7 @@ Every Maximo call goes through Maximo's REST API (`/maximo/api/os/...`) via the 
 | `drift.yml` | nightly + manual, per environment: live config vs the version the ledger recorded there; one `drift` issue per environment, opened/updated/closed automatically | Read-only (forced `MAXIMO_PROTECTED=true`) |
 | `dm-package.yml` | manual: create a Migration Manager package on DEV (only if ticked — writes) and/or download one as a verified zip artifact (read-only) | DEV writes on create only |
 | `release.yml` | on a `v…` tag (or manual, to refresh): GitHub release whose notes list the migrations changed since the previous release, their dev/test/prod state and the PROD gate decision | No |
+| `capture.yml` | manual (migration, items): extract config from DEV into `src/`, write/refresh the migration spec, secret scan, push branch `migration/<ID>`, open a draft PR | Read-only (forced `MAXIMO_PROTECTED=true`) |
 | Phase 3 (rest) | notifications | See [docs/ROADMAP.md](docs/ROADMAP.md) |
 
 ### Ledger
