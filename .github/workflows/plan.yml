@@ -1,13 +1,12 @@
 # Read-only dry run against DEV for every migration a pull request touches.
 # Writes are impossible here: MAXIMO_PROTECTED is forced to "true" and no command gets --apply.
 # Uses pull_request (not pull_request_target), so pull requests from forks never receive secrets.
+# Runs on every pull request (no paths filter) because `plan` is a required check: a PR that
+# touches no migration still gets a green `plan` instead of waiting forever.
 name: plan
 
 on:
   pull_request:
-    paths:
-      - "migrations/**"
-      - "src/**"
   workflow_dispatch:
     inputs:
       migration:
@@ -22,6 +21,11 @@ permissions:
 concurrency:
   group: plan-${{ github.ref }}
   cancel-in-progress: true
+
+# bash -eo pipefail (GitHub's default is bash -e only): `cmd | tee file` must fail when cmd fails.
+defaults:
+  run:
+    shell: bash
 
 jobs:
   plan:
@@ -57,7 +61,7 @@ jobs:
             ids=$(git diff --name-only "$BASE_SHA"...HEAD -- migrations \
                   | awk -F/ 'NF>2 && $2 !~ /^_/ {print $2}' | sort -u | tr '\n' ' ')
             # a change under src/ can affect any migration that deploys it: plan them all
-            if [ -z "$ids" ] && git diff --name-only "$BASE_SHA"...HEAD -- src | grep -q .; then
+            if [ -z "$ids" ] && [ -n "$(git diff --name-only "$BASE_SHA"...HEAD -- src)" ]; then
               ids=$(python tools/migrate.py list | awk '{print $1}' | tr '\n' ' ')
             fi
           else

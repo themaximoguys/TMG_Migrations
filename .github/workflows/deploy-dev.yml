@@ -1,7 +1,9 @@
 # Apply merged migrations to DEV. Runs after a pull request merges to main (the PR already
-# passed ci + the read-only plan). For each migration whose inputs changed:
+# passed ci + the read-only plan). Reconciles: every migration that targets dev goes through
 #   gate (ledger) -> plan (dry run) -> apply -> record tag applied/dev/<ID> -> push tag
-# Stops at the first failure; nothing is recorded for a failed migration.
+# and the gate SKIPs the ones DEV already has at this exact fingerprint. So a run that GitHub
+# cancelled while it was pending (a newer push queued behind it) loses nothing: the next run
+# picks up its migrations. Stops at the first failure; nothing is recorded for a failed migration.
 name: deploy-dev
 
 on:
@@ -13,8 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       migration:
-        description: "Migration id to (re)apply to DEV, e.g. MIG-0001-EXAMPLE"
-        required: true
+        description: "Migration id to (re)apply to DEV, e.g. MIG-0001-EXAMPLE; empty = reconcile all"
+        required: false
+        default: ""
 
 permissions:
   contents: write        # push ledger tags only; this workflow never commits
@@ -22,6 +25,11 @@ permissions:
 concurrency:
   group: maximo-dev      # one writer per environment, queued, never cancelled mid-apply
   cancel-in-progress: false
+
+# bash -eo pipefail (GitHub's default is bash -e only): `cmd | tee file` must fail when cmd fails.
+defaults:
+  run:
+    shell: bash
 
 jobs:
   deploy:
@@ -56,14 +64,12 @@ jobs:
         id: pick
         env:
           INPUT_MIGRATION: ${{ inputs.migration }}
-          BEFORE: ${{ github.event.before }}
         run: |
           if [ -n "$INPUT_MIGRATION" ]; then
             ids="$INPUT_MIGRATION"
-          elif [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
-            ids=$(python tools/migrate.py list | awk '$2 ~ /dev/ {print $1}' | tr '\n' ' ')
           else
-            ids=$(python tools/migrate.py changed --base "$BEFORE" --env dev)
+            # every migration targeting dev, in id order; the gate below skips what DEV already has
+            ids=$(python tools/migrate.py list | awk '$2 ~ /(^|,)dev(,|$)/ {print $1}' | tr '\n' ' ')
           fi
           for id in $ids; do
             [[ "$id" =~ ^MIG-[0-9]{4}(-[A-Z0-9-]+)?$ ]] || { echo "::error::bad migration id $id"; exit 1; }

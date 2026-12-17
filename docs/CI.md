@@ -6,12 +6,24 @@
 |---|---|---|---|
 | `ci.yml` | push to `main`, every PR | none | tests, validate, lint, actionlint, gitleaks |
 | `bootstrap.yml` | manual (target, apply) | `<target>-readonly`, then `<target>` | doctor + dry run; apply after approval |
-| `deploy-dev.yml` | push to `main` (migrations/src), manual | `dev` | gate → plan → apply → tag, per changed migration |
+| `deploy-dev.yml` | push to `main` (migrations/src), manual | `dev` | reconcile: every dev migration → gate (skip if DEV has this fingerprint) → plan → apply → tag |
 | `promote.yml` | manual (migration, target) | `<target>-readonly`, then `<target>` | gate → plan → approval → apply → tag |
-| `plan.yml` | PR touching `migrations/**` or `src/**`, manual | `dev-readonly` environment | read-only dry run vs DEV, PR comment |
+| `plan.yml` | every PR, manual | `dev-readonly` environment | read-only dry run vs DEV for the migrations the PR touches (none → passes), PR comment |
 
 `plan.yml` uses `pull_request` (not `pull_request_target`), so forks never get secrets, and it forces
 `MAXIMO_PROTECTED=true`, so the engine refuses any write even if a command asked for one.
+
+### Pipeline guard rails (checked by `tests/test_workflows.py`)
+
+- Workflows that talk to Maximo set `defaults.run.shell: bash` (= `bash -eo pipefail`). GitHub's default
+  is `bash -e`, under which `migrate.py apply … | tee apply.txt` passes even when the apply FAILED and
+  the next step would record it in the ledger.
+- Every job holding writer secrets (`deploy-dev`, `promote` apply, `bootstrap` apply) queues on the
+  concurrency group `maximo-<env>`: one writer per environment, never cancelled mid-apply.
+- `deploy-dev` reconciles instead of deploying only its push's diff. GitHub cancels a *pending* run when
+  a newer one queues behind it; the newer run still picks up the cancelled run's migrations.
+- `promote` re-checks the gate after approval and applies only on a fresh `APPLY` (not `SKIP`).
+- Tenant jobs check their environment secrets first and stop with a message naming the environment.
 
 ## One-time GitHub setup
 

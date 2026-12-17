@@ -6,7 +6,7 @@ tests against a fake Manage API, docs, example migration. Environment bootstrap 
 (`bootstrap.yml`), rules file with validator warnings, agent instructions, `tools/setup.sh`.
 
 ## Phase 2 — done (2026-12-14): tenant writes
-- `deploy-dev.yml`: on merge to `main`, every migration whose inputs changed goes gate → plan →
+- `deploy-dev.yml`: on merge to `main`, every migration targeting dev goes gate (skip if already applied) → plan →
   apply → tag `applied/dev/<ID>`. One DEV writer at a time; receipts/backups uploaded (90 days).
 - `promote.yml`: manual (migration, target). Gate (no secrets) → read-only plan on the target →
   reviewer approval → gate re-check + fingerprint match → apply → tag `applied/<env>/<ID>`.

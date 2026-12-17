@@ -29,6 +29,11 @@ concurrency:
 env:
   TARGET: ${{ inputs.target }}
 
+# bash -eo pipefail (GitHub's default is bash -e only): `cmd | tee file` must fail when cmd fails.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   gate:
     runs-on: ubuntu-latest
@@ -93,6 +98,13 @@ jobs:
       MAXDEV_LICENSE: ${{ secrets.MAXDEV_LICENSE }}
       MID: ${{ needs.gate.outputs.migration }}
     steps:
+      - name: Check read-only secrets
+        run: |
+          missing=""
+          for v in MAXIMO_BASE_URL MAXIMO_API_KEY MAXDEV_LICENSE; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then
+            echo "::error::environment '${TARGET}-readonly' is missing secrets:$missing (see docs/CI.md)"; exit 1
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -132,6 +144,13 @@ jobs:
       MID: ${{ needs.gate.outputs.migration }}
       PLANNED_FP: ${{ needs.gate.outputs.fingerprint }}
     steps:
+      - name: Check writer secrets
+        run: |
+          missing=""
+          for v in MAXIMO_BASE_URL MAXIMO_API_KEY MAXDEV_LICENSE; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then
+            echo "::error::environment '${TARGET}' is missing secrets:$missing (see docs/CI.md) — test/prod writer secrets stay empty until GitHub approvals can be enforced (DEV-only decision, docs/CI.md)"; exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -145,7 +164,9 @@ jobs:
       - name: Re-check gate (ledger may have changed while waiting for approval)
         id: regate
         run: |
-          python tools/migrate.py gate "$MID" --env "$TARGET"
+          # BLOCK fails here (gate exits 1 under pipefail); SKIP means it was applied meanwhile: do not re-apply
+          decision=$(python tools/migrate.py gate "$MID" --env "$TARGET" | tee /dev/stderr | cut -d: -f1)
+          [ "$decision" = APPLY ] || { echo "::error::gate now says $decision, not APPLY — nothing to do; check the ledger (migrate.py status)"; exit 1; }
           fp=$(python tools/migrate.py fingerprint "$MID")
           [ "$fp" = "$PLANNED_FP" ] || { echo "::error::version changed since the plan — re-run promote"; exit 1; }
       - name: Apply

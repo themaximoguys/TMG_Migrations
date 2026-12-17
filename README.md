@@ -33,7 +33,7 @@ Every Maximo call goes through Maximo's REST API (`/maximo/api/os/...`) via the 
 | `ci.yml` | unit + end-to-end tests (fake Maximo API), migration validation, script lint, YAML/JSON parse, workflow lint, secret scan | No |
 | `bootstrap.yml` | manual, per environment: read-only doctor + dry run; writes only if ticked **and** the environment's reviewers approve | Gated writes |
 | `plan.yml` | `ping`, config `diff`, deploy / DM upload / data load **dry runs** against DEV, PR comment + report artifact | Read-only (forced `MAXIMO_PROTECTED=true`) |
-| `deploy-dev.yml` | on merge to `main`: every migration whose inputs changed → gate, plan, apply, tag `applied/dev/<ID>` | DEV writes |
+| `deploy-dev.yml` | on merge to `main`: every migration targeting dev → gate (skips what DEV already has at this fingerprint), plan, apply, tag `applied/dev/<ID>` | DEV writes |
 | `promote.yml` | manual (migration, target): gate → read-only plan → **reviewer approval** → apply → tag `applied/<env>/<ID>`. PROD only from a `v…` release tag | Gated writes |
 | Phase 3 | nightly drift, DM packaging, release notes, notifications | See [docs/ROADMAP.md](docs/ROADMAP.md) |
 
