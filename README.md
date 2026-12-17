@@ -19,14 +19,93 @@ Every Maximo call goes through Maximo's REST API (`/maximo/api/os/...`) via the 
 
 ## How a migration flows
 
+```mermaid
+flowchart LR
+    subgraph AUTHOR["1 · Author"]
+        direction TB
+        CAP["capture<br/><i>manual · DEV read-only</i><br/>extract config / app rights / data"]
+        HAND["write by hand<br/>migrations/#lt;ID#gt;/ + src/"]
+        BR["branch migration/#lt;ID#gt;<br/>(draft PR)"]
+        CAP --> BR
+        HAND --> BR
+    end
+
+    subgraph REVIEW["2 · Pull request"]
+        direction TB
+        CI["ci<br/>tests · validate · lint<br/>actionlint · gitleaks"]
+        PLAN["plan<br/>dry run vs DEV<br/>comment on the PR"]
+        MERGE{"review<br/>+ merge"}
+        CI --> MERGE
+        PLAN --> MERGE
+    end
+
+    subgraph DEV["3 · DEV"]
+        DD["deploy-dev<br/><i>on merge to main</i>"]
+    end
+
+    subgraph REL["4 · Release"]
+        TAG["tag v…<br/><i>admins only</i>"]
+        RN["release<br/>notes + PROD readiness"]
+        TAG --> RN
+    end
+
+    subgraph PROMOTE["5 · Promote · manual"]
+        direction TB
+        PT["promote → test<br/><i>from main or v…</i>"]
+        PP["promote → prod<br/><i>from a v… tag only</i>"]
+        PT --> PP
+    end
+
+    BR -- "push a commit" --> REVIEW
+    MERGE --> DD
+    DD --> PT
+    DD -.-> TAG
+    TAG -.-> PP
+
+    DRIFT[["drift<br/><i>nightly 05:17 UTC</i><br/>live vs ledger → issue"]]
+    DD -. watched by .-> DRIFT
+    PP -. watched by .-> DRIFT
+
+    classDef read fill:#e8f4fd,stroke:#1f78b4,color:#0b3d62
+    classDef write fill:#fdecea,stroke:#c62828,color:#7f1d1d
+    classDef offline fill:#eef7ee,stroke:#2e7d32,color:#1b4d1e
+    class CAP,PLAN,DRIFT read
+    class DD,PT,PP write
+    class CI,RN,TAG,HAND,BR offline
 ```
- branch ──► PR ──► ci (offline gate) ──► plan (read-only dry run vs DEV, posted on the PR)
-                                              │
-                         review + merge ◄─────┘
-                                              │
-              deploy-dev (on merge) ──► promote test ──► promote prod (release tag)
-                     each: gate (ledger) → plan → approval → apply → record tag
+
+<sub>🟦 reads Maximo (read-only key) · 🟥 writes Maximo (writer key, one writer per environment) · 🟩 no Maximo access</sub>
+
+### What every write does
+
+`deploy-dev` (each migration that targets dev) and `promote` (one migration, test or prod) run the
+same steps. Nothing is written unless the gate says **APPLY**; `promote` checks the gate again right
+before the write, because time passes while the run waits for approval.
+
+```mermaid
+flowchart LR
+    G1{"gate<br/>(ledger)"} -- SKIP --> S(["already applied<br/>— nothing to do"])
+    G1 -- BLOCK --> B(["stop + reason<br/>(R-05 / R-08)"])
+    G1 -- APPLY --> P["plan<br/>read-only dry run<br/>on the target"]
+    P -- deploy-dev --> W
+    P -- promote --> A{"approval<br/><i>environment reviewers,<br/>once set on test/prod</i>"}
+    A --> G2{"gate again"}
+    G2 -- "not APPLY" --> B
+    G2 -- APPLY --> W["apply<br/>config → dm → data"]
+    W -- ok --> T["record tag<br/>applied/#lt;env#gt;/#lt;ID#gt;"]
+    W -- failed --> F(["job fails<br/>no tag · backups + receipts<br/>kept as artifacts"])
+
+    classDef write fill:#fdecea,stroke:#c62828,color:#7f1d1d
+    classDef read fill:#e8f4fd,stroke:#1f78b4,color:#0b3d62
+    class W,T write
+    class P read
 ```
+
+Inside `apply` the order is fixed: **config** (maxdev manifest, deployed layer by layer and read back),
+then **dm** (Migration Manager packages), then **data** (keyed, all-or-nothing bulk loads). Manual steps
+are printed, never skipped silently.
+
+### Workflows
 
 | Step | What runs | Touches Maximo? |
 |---|---|---|
@@ -54,6 +133,46 @@ refuses to promote anything the previous environment did not get byte-for-byte, 
 a migration already on TEST/PROD (R-08), and skips what is already applied.
 `python3 tools/migrate.py status` shows which version is where.
 
+```mermaid
+flowchart TD
+    Q(["gate: migration ID → environment"]) --> T{"environment listed<br/>in the migration's targets?"}
+    T -- no --> X1(["BLOCK<br/>not a target"])
+    T -- yes --> PR{"previous environment<br/>(dev → test → prod)<br/>has this fingerprint?"}
+    PR -- "not applied there" --> X2(["BLOCK · R-05<br/>promote in order"])
+    PR -- "different version" --> X3(["BLOCK · R-05<br/>apply this version there first"])
+    PR -- "yes / first target" --> C{"already applied<br/>here?"}
+    C -- no --> OK1(["APPLY<br/>not applied yet"])
+    C -- "same fingerprint" --> SK(["SKIP<br/>already applied"])
+    C -- "different fingerprint" --> D{"environment<br/>is dev?"}
+    D -- yes --> OK2(["APPLY<br/>dev is mutable"])
+    D -- "no (test/prod)" --> X4(["BLOCK · R-08<br/>add a new migration"])
+
+    classDef ok fill:#eef7ee,stroke:#2e7d32,color:#1b4d1e
+    classDef no fill:#fdecea,stroke:#c62828,color:#7f1d1d
+    classDef skip fill:#f3f3f3,stroke:#757575,color:#333
+    class OK1,OK2 ok
+    class X1,X2,X3,X4 no
+    class SK skip
+```
+
+### Environments and keys
+
+Each Maximo environment has two GitHub Environments: a **read-only** key for dry runs, drift and
+capture, and a **writer** key for applies. Which branch or tag may reach each key is set in GitHub
+(deployment rules), not in the workflow files — that is the security boundary.
+
+| Key (GitHub Environment) | PR branches | `main` | tags `v…` | Used by |
+|---|:---:|:---:|:---:|---|
+| 🟦 `dev-readonly` | ✅ | ✅ | — | plan, capture, dm-package download, bootstrap check, drift |
+| 🟦 `test-readonly` | — | ✅ | ✅ | promote plan, bootstrap check, drift |
+| 🟦 `prod-readonly` | — | ✅ | ✅ | promote plan, bootstrap check, drift |
+| 🟥 `dev` | — | ✅ | — | deploy-dev, bootstrap apply, dm-package create |
+| 🟥 `test` | — | ✅ | ✅ | promote apply, bootstrap apply |
+| 🟥 `prod` | — | — | ✅ | promote apply (release tags only) |
+
+<sub>🟦 read-only key, `MAXIMO_PROTECTED=true` · 🟥 writer key, one writer at a time (`maximo-<env>` lock).
+Today only `dev` will hold a writer key (DEV-only decision, see [docs/CI.md](docs/CI.md)).</sub>
+
 ## Layout
 
 ```
@@ -64,14 +183,16 @@ migrations/
     data/locations.csv            data rows (CSV or JSON), keyed upsert
 src/                              Maximo artifacts, one file per record (same layers as TMG_Max_Dev)
 maxdev/                           vendored engine (maxdev/ENGINE_VERSION; refresh with tools/sync_engine.sh)
-tools/migrate.py                  list | validate | preflight | bootstrap | plan | apply | status | gate | record | changed | drift | dm-package
+tools/migrate.py                  list | validate | preflight | bootstrap | plan | apply | status | gate | record | changed | drift | dm-package | capture | release-notes
 tools/setup.sh                    developer bootstrap for a fresh clone
 docs/RULES.md                     development and migration rules (R-01…R-24)
 tests/                            offline + end-to-end tests
 tools/ledger.py                   fingerprints, applied/<env>/<ID> tags, promotion gate
 tools/drift.py                    read-only drift check: live config vs ledger (migrate.py drift)
 tools/dm_package.py               Migration Manager package create (DEV write) / verified download
-.github/workflows/                ci.yml, plan.yml, bootstrap.yml, deploy-dev.yml, promote.yml, drift.yml, dm-package.yml
+tools/capture.py                  read-only extract from DEV into src/ + spec (migrate.py capture)
+tools/release.py                  release notes for a v… tag (migrate.py release-notes)
+.github/workflows/                ci, plan, bootstrap, deploy-dev, promote, drift, dm-package, capture, release
 docs/                             CI setup, writing migrations, roadmap
 ```
 
