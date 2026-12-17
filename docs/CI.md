@@ -37,7 +37,7 @@
    - Variable (optional): `MAXIMO_VERIFY_TLS=false` only for lab clusters with self-signed certs.
    For bootstrap, also create `test-readonly` / `prod-readonly` (read-only keys) and `dev` / `test` /
    `prod` (writer keys, **required reviewers**; prod: deployment tags `v*` only).
-2. **Branch protection on `main`**: require PRs, 1+ approval, CODEOWNERS review, and status checks
+2. **Branch protection on `main`** (a ruleset; see the current state below): require PRs, 1+ approval, CODEOWNERS review, and status checks
    `tests (py3.10)`, `tests (py3.12)`, `validate migrations`, `lint workflows`, `secret scan`, `plan`.
    Disallow force pushes.
 3. **CODEOWNERS**: create teams `maximo-devs` and `maintainers` in the org, or edit `.github/CODEOWNERS`.
@@ -62,24 +62,41 @@ GitHub environment approval needs **one** approval from the listed reviewers (up
 it has no "two approvals" setting. For a second pair of eyes on PROD, list only people who did not
 author the migration and turn on *prevent self-review*.
 
-### Current state of `themaximoguys/TMG_Migrations` (checked 2026-12-14)
+### Current state of `themaximoguys/TMG_Migrations` (checked 2026-12-17)
 
-The repo is private under a **personal account on the Free plan**. GitHub accepted:
+The repo is **public**, under a **personal account** (not an organisation). It was recreated on
+2026-12-17 with cleaned history; old PRs and Actions runs are gone. In place:
 
-- all six environments, with the deployment branch/tag rules in the table above (**in place**);
-- environment secrets (to be added by the owner).
+- all six environments, with the deployment branch/tag rules in the table above; **no secrets yet**;
+- Actions: default workflow permissions **read**; runs from **all outside contributors** need approval.
+  Fork PRs never receive secrets (`pull_request`, environment branch rules);
+- rulesets (free for public repos):
 
-GitHub **refused** on this plan: required reviewers and wait timers ("billing plan does not support"),
-rulesets and branch protection ("Upgrade to GitHub Pro or make this repository public").
-So today **nothing waits for approval**: anyone who can start `promote` deploys. Until the plan
-changes, either keep writer secrets out of `test`/`prod`, or accept that starting the workflow is
-the approval. Options: GitHub Pro on the account (rulesets and branch protection), or move the repo
-to an organisation on a plan that offers required reviewers for private repositories, then apply
-the settings in this file.
+  | Ruleset | Rule | Bypass |
+  |---|---|---|
+  | `main` | no deletion, no force push | none |
+  | tags `v*` | only admins create, update or delete | repository admin |
+  | tags `applied/test/**`, `applied/prod/**` | immutable: no update, no deletion (R-08) | repository admin |
 
-**Decision (2026-12-14): DEV-only until the plan is upgraded.** Writer secrets go only into `dev`.
-`test` and `prod` get no writer secrets, so `promote` stops at the read-only plan until approvals
-can be enforced.
+Not in place yet (available now, see the list below):
+
+- **required reviewers / wait timer on `test` and `prod`**. Public repos get them free. With one
+  maintainer, the reviewer would approve their own runs; add a second person before relying on it;
+- **PRs, reviews and required checks on `main`**: not set, because they would block the single
+  maintainer's direct pushes. Turn on once there is a second reviewer;
+- **`applied/**` creation limited to GitHub Actions**: GitHub only allows the GitHub Actions app as a
+  bypass actor on organisation-owned repos. On this personal-account repo anyone with write access can
+  create a ledger tag; DEV tags must stay movable for re-applies;
+- **CODEOWNERS teams** (`maximo-devs`, `maintainers`) exist only in organisations; on this account the
+  team entries in `.github/CODEOWNERS` have no effect.
+
+**Decision (2026-12-14), still in force: DEV-only until approvals are configured.** Writer secrets go
+only into `dev`. `test` and `prod` get no writer secrets, so `promote` stops at the read-only plan until
+required reviewers are set on those environments.
+
+**`dev-readonly` key must be truly read-only in Maximo.** That environment accepts PR branches (for
+`plan`), so workflow code on any branch of this repo can reach it. `MAXIMO_PROTECTED` is a guard in our
+code, not a permission; give the key's user a security group that only reads what migrations need.
 
 Each environment needs `MAXIMO_BASE_URL`, `MAXIMO_API_KEY`, `MAXDEV_LICENSE`. Use a different
 integration user per environment; never reuse a PROD key elsewhere.
@@ -96,10 +113,12 @@ against mistakes. Writes are protected by these settings, all of which are **req
 2. **Tag ruleset `v*`**: only maintainers may create tags; nobody may update or delete them.
 3. **Tag ruleset `applied/**`**: create, update and delete restricted to the **GitHub Actions** app
    (bypass list), so only `deploy-dev` / `promote` can write ledger records. Without it, a forged
-   `applied/dev/<ID>` tag would let a migration skip DEV.
+   `applied/dev/<ID>` tag would let a migration skip DEV. **Needs an organisation-owned repo**; here
+   only `applied/test/**` and `applied/prod/**` are protected (immutable), see the current state above.
 4. **Branch ruleset `main`**: PRs + reviews + required checks, no force push (see step 2 above).
+   Here: no force push / deletion only, until there is a second reviewer.
 
-`applied/dev/*` tags move when a migration is re-applied to DEV (Actions only, via the bypass).
+`applied/dev/*` tags move when a migration is re-applied to DEV.
 
 **Releasing to PROD:** after TEST is signed off, create a release tag (`git tag v2026.12.1 && git push
 origin v2026.12.1`), then run **promote** with *Use workflow from → Tags → v2026.12.1* and target `prod`.

@@ -41,6 +41,11 @@ Every Maximo call goes through Maximo's REST API (`/maximo/api/os/...`) via the 
 | `capture.yml` | manual (migration, items): extract config from DEV into `src/`, write/refresh the migration spec, secret scan, push branch `migration/<ID>`, open a draft PR | Read-only (forced `MAXIMO_PROTECTED=true`) |
 | Phase 3 (rest) | notifications | See [docs/ROADMAP.md](docs/ROADMAP.md) |
 
+**Status (2026-12-17):** public repo; no environment has secrets yet. `test`/`prod` get writer keys only
+once required reviewers are set on them (DEV-only decision), so "approval" steps above do not pause yet.
+Rulesets: no force push/deletion on `main`, `v*` tags admin-only, TEST/PROD ledger tags immutable.
+Details and what is still open: [docs/CI.md](docs/CI.md#current-state-of-themaximoguystmg_migrations-checked-2026-12-17).
+
 ### Ledger
 
 Every successful apply is recorded as an annotated git tag `applied/<env>/<ID>` holding a

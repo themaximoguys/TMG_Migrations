@@ -149,7 +149,7 @@ jobs:
           missing=""
           for v in MAXIMO_BASE_URL MAXIMO_API_KEY MAXDEV_LICENSE; do [ -n "${!v}" ] || missing="$missing $v"; done
           if [ -n "$missing" ]; then
-            echo "::error::environment '${TARGET}' is missing secrets:$missing (see docs/CI.md) — test/prod writer secrets stay empty until GitHub approvals can be enforced (DEV-only decision, docs/CI.md)"; exit 1
+            echo "::error::environment '${TARGET}' is missing secrets:$missing (see docs/CI.md) — test/prod writer secrets stay empty until required reviewers are set on test/prod (DEV-only decision, docs/CI.md)"; exit 1
           fi
       - uses: actions/checkout@v7
         with:
