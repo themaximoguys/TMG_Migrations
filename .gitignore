@@ -23,3 +23,7 @@ client_secret*.json
 service-account*.json
 .secrets/
 *.secret
+
+# Exception: the maxdev licence is committed on purpose (user decision 2026-12-17).
+# It is a signed, time-limited token, not a credential; the signing key never enters this repo.
+!/license.key

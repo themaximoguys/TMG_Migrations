@@ -13,7 +13,7 @@ would break *before* doing the work. See [AGENTS.md](../AGENTS.md).
 |---|---|
 | R-01 | **API only.** Every Maximo read and write goes through the REST API (`/maximo/api/os/...`) via `maxdev`. No SQL, no direct database access, no hand-edited DB rows. |
 | R-02 | **Never bypass protection.** `MAXIMO_PROTECTED=true` environments refuse writes. Do not work around it with curl, another client or an automation script. |
-| R-03 | **Secrets stay out of Git.** Credentials live only in GitHub Environment secrets or git-ignored local environment files. Never paste API keys in specs, data files, PRs or logs. |
+| R-03 | **Secrets stay out of Git.** Credentials live only in GitHub Environment secrets or git-ignored local environment files. Never paste API keys in specs, data files, PRs or logs. Exception: the signed maxdev licence `license.key` is committed on purpose (2026-12-17); it is not a credential. |
 | R-04 | **Plan before apply.** Never apply to an environment what you have not planned (dry-run) on that same environment. Read the plan output; a FAILED row means stop. |
 | R-05 | **Promote in order: DEV → TEST → PROD.** Never skip an environment. PROD only from a release tag, with reviewer approval. **[enforced]** by the ledger gate: the previous target must have applied the same fingerprint. |
 | R-06 | **Bootstrap each environment once, first.** `migrate.py bootstrap --env X` then `preflight` must show every structure `ok`. A `NOT-READY` row means the REST door is closed; fix it, don't work around it. |

@@ -101,6 +101,11 @@ code, not a permission; give the key's user a security group that only reads wha
 Each environment needs `MAXIMO_BASE_URL`, `MAXIMO_API_KEY`, `MAXDEV_LICENSE`. Use a different
 integration user per environment; never reuse a PROD key elsewhere.
 
+**Licence.** `license.key` at the repo root is committed on purpose (decision 2026-12-17): a signed
+maxdev licence (`TMG-MIGRATIONS-2026-001`, all hosts, last valid day 2027-01-16, then 14 grace days).
+It is a time-limited token, not a credential — the signing key never enters this repo. The
+`MAXDEV_LICENSE` environment secret, when set, takes precedence over the file. Renew both before expiry.
+
 ### These GitHub settings are the security boundary — not the workflow files
 
 The checks inside the workflows (PROD only from a `v…` tag, the ledger gate) run from whatever ref
